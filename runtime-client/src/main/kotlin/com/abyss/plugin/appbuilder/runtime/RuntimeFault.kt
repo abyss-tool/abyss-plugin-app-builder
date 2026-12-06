@@ -78,6 +78,22 @@ object FaultAdvisor {
         ),
         "E_FILE_NOT_FOUND" to Advice("未在工作区中找到构建产物，请查看日志确认构建是否完整", FaultAction.RETRY, true),
         "E_ARTIFACT_EMPTY" to Advice("构建产物是空文件，请查看日志确认构建是否完整", FaultAction.RETRY, true),
+        "E_HOST_MISSING" to Advice(
+            "尚未安装「深渊工具」主壳 —— 请先安装主壳，再从插件中心安装本插件",
+            FaultAction.UPGRADE_HOST, false,
+        ),
+        "E_HOST_BRIDGE_UNAVAILABLE" to Advice(
+            "主壳尚未提供运行时会话中介接口（需要支持 HOST_API 2 并提供中介的主壳版本）",
+            FaultAction.UPGRADE_HOST, false,
+        ),
+        "E_PROJECT_TOO_LARGE" to Advice(
+            "项目目录过大（超过 32 MB 或 4000 个文件），请只选择应用模块所在的目录",
+            FaultAction.NONE, false,
+        ),
+        "E_PROJECT_UNREADABLE" to Advice(
+            "无法读取项目目录，请重新选择项目并授予目录访问权限",
+            FaultAction.NONE, false,
+        ),
         "E_STORAGE_INSUFFICIENT" to Advice(
             "存储空间不足，无法安装运行环境组件 —— 请释放空间后重试",
             FaultAction.OPEN_RUNTIME, true,
