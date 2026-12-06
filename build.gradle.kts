@@ -1,8 +1,11 @@
-// 根构建脚本：插件版本插件声明（版本号走 AppInfo 同款单一事实源 ——
-// plugin.json "version"，构建脚本经 CI 门禁校验三处一致）。
+// 根构建脚本：工具链版本统一收敛在 gradle/libs.versions.toml（与主壳 Abyss-Tools /
+// abyss-plugin-linux 同源矩阵，纪律：勿单独升降）。插件版本号的事实源 =
+// plugin.json "version"（CI 门禁校验三处一致）。
 plugins {
-    id("com.android.application") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.21" apply false
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.kotlin.android) apply false
     // 瘦客户端纯 JVM 模块（:runtime-client / :precheck）
-    id("org.jetbrains.kotlin.jvm") version "2.3.21" apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    // Compose 编译器插件（Kotlin 2.x 起随 Kotlin 同版本发布）
+    alias(libs.plugins.kotlin.compose) apply false
 }
