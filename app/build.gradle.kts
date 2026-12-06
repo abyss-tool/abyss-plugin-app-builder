@@ -84,6 +84,8 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
+    // 图标：material3 1.4 起不再传递依赖 material-icons-core，需要显式声明（版本由 BOM 管理）
+    implementation("androidx.compose.material:material-icons-core")
     implementation(libs.activity.compose)
     implementation(libs.androidx.core.ktx)
 

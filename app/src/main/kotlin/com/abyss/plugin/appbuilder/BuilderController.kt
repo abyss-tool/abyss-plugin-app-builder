@@ -266,7 +266,7 @@ object BuilderController {
         dispatch(BuilderEvent.TabSelected(BuilderTab.BUILD))
         executor.execute {
             val verdict = try {
-                toPathVerdict(ProjectArchive.scan(app, treeUri))
+                toPathVerdict(ProjectShape.analyze(ProjectArchive.scan(app, treeUri)))
             } catch (error: Exception) {
                 postMessage("项目预检未完成：${RuntimeFault.fromThrowable(error).hint}")
                 null
