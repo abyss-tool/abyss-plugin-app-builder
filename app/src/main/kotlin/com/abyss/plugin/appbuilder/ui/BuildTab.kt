@@ -240,7 +240,7 @@ private fun ConfigPage(state: BuilderState, onPickProject: () -> Unit) {
                         Slider(
                             value = heap,
                             onValueChange = { heap = it },
-                            onValueChangeFinish = {
+                            onValueChangeFinished = {
                                 val snapped = (heap / BuildOptions.HEAP_STEP_MB).toInt() *
                                     BuildOptions.HEAP_STEP_MB
                                 BuilderController.dispatch(

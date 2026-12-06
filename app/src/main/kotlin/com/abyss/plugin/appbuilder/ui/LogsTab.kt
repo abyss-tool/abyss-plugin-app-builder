@@ -265,7 +265,7 @@ internal fun SettingsTab(state: BuilderState) {
                 Slider(
                     value = capacity,
                     onValueChange = { capacity = it },
-                    onValueChangeFinish = {
+                    onValueChangeFinished = {
                         val snapped = ((capacity / 100).toInt() * 100)
                             .coerceIn(LogBuffer.MIN_CAPACITY, LogBuffer.MAX_CAPACITY)
                         BuilderController.dispatch(BuilderEvent.SettingsChanged(settings.copy(logCapacity = snapped)))
