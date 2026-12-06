@@ -9,3 +9,6 @@ local.properties
 
 # 补丁产物不入库（GitHub Release 资产是唯一分发通道）
 patches/data/
+
+# Python 字节码缓存不入库
+__pycache__/

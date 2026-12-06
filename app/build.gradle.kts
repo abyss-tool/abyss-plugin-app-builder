@@ -1,6 +1,9 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -49,6 +52,11 @@ android {
         }
     }
 
+    buildFeatures {
+        // Material 3 界面（Jetpack Compose；接线方式同 abyss-plugin-linux）
+        compose = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -61,7 +69,7 @@ android {
 // Kotlin 2.3 起 jvmTarget 必须走 compilerOptions DSL（kotlinOptions 已禁用）
 kotlin {
     compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -70,7 +78,16 @@ dependencies {
     implementation(project(":runtime-client"))
     implementation(project(":precheck"))
 
-    // M1 切片零外部依赖：契约以镜像副本内置（唯一事实源 = 主仓 plugin-sdk，
-    // v0.2 AIDL 桥接入后改经发布工件）；UI 为最小 Compose 免依赖薄壳。
+    // Material 3 界面（Compose BOM 与主仓同线）。契约仍以镜像副本内置
+    //（唯一事实源 = 主仓 plugin-sdk，AIDL 桥工件发布后改经发布工件）。
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    // 图标：material3 1.4 起不再传递依赖 material-icons-core，需要显式声明（版本由 BOM 管理）
+    implementation("androidx.compose.material:material-icons-core")
+    implementation(libs.activity.compose)
+    implementation(libs.androidx.core.ktx)
+
     testImplementation(kotlin("test"))
 }

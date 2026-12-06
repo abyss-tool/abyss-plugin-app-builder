@@ -5,7 +5,7 @@
 ### 手机端 APK 构建 —— 三条构建路径 · 用户自由选择 · 依赖 Linux 插件运行环境
 
 [![Plugin CI](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml/badge.svg?branch=main)](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml)
-![Version](https://img.shields.io/badge/version-0.2.0-7EC8FF)
+![Version](https://img.shields.io/badge/version-0.3.0-7EC8FF)
 ![Category](https://img.shields.io/badge/分类-开发与构建-4FD8EB)
 ![Status](https://img.shields.io/badge/状态-框架预览-1A222D)
 
@@ -25,11 +25,24 @@
 | --- | --- |
 | 插件 ID | `abyss-plugin-app-builder` |
 | 分类 | 开发与构建（dev） |
-| 版本 | v0.2.0（瘦客户端 · 框架预览） |
+| 版本 | v0.3.0（Material 3 界面 · 运行时接入） |
 | 最低宿主 | App v0.10.0 / HOST_API v2 |
 | 依赖 | [abyss-plugin-linux](https://github.com/abyss-tool/abyss-plugin-linux) `linux-runtime-v1 >=0.2.0 <1.0.0`（非可选） |
 | 仓库 | [abyss-tool/abyss-plugin-app-builder](https://github.com/abyss-tool/abyss-plugin-app-builder) |
 | 补丁通道 | [`patches/index.json`](patches/index.json) |
+
+## 界面与运行时接入（v0.3.0）
+
+插件首页基于 Jetpack Compose 与 Material 3，分为四个页签：
+
+- **概览**：运行环境状态主卡、握手清单（依赖解析 / 授权引导 / 资产就绪 / 会话开启）、快捷入口、最近一次构建。
+- **构建**：「配置」页选择项目目录（系统目录选择器 + 静态预检）、三条路径、构建类型、内存上限与详细日志；「进度与结果」页按阶段显示进度与实时日志，可取消，结束后给出成功 / 失败 / 取消结果。
+- **日志**：按输出 / 错误 / 系统事件与阶段筛选，可导出。
+- **设置**：动态取色、失败后跳转日志、日志容量。
+
+界面随运行环境状态流转：未安装「Linux 运行环境」时引导去插件中心；组件安装中显示不定进度与说明（运行环境只提供「是否就绪」，没有百分比）；就绪后可选择项目并发起构建；构建中显示分阶段进度；成功时给出产物文件名、大小与 sha256 并提供安装入口；失败时按错误码给出人话提示和对应的重试 / 修复按钮，错误码原文只进日志与诊断信息。深色模式跟随系统，Android 12 及以上默认使用动态取色。
+
+构建流程接入 Linux 运行时：**申请会话 → 写入项目归档 → 逐阶段 exec（argv 数组）→ 收集输出 → 读取产物并校验 → 汇总结果**。一个构建对应一次会话；授权到期前由主壳重新签发；阶段以退出码 0 为成功，任何失败都会如实上报。构建器不直接连接 Linux 插件，而是通过主壳中介（`RuntimeBrokerPort` 的 `snapshot` / `openSession` / `renewGrant`，以及会话端口的 `exec` / `writeFile` / `readFile` / `close`）。主壳尚未发布跨进程中介契约时，界面会如实显示「主壳尚未提供运行时会话中介」，不会把构建显示成成功。
 
 ## 权限需求
 
