@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider 共享范围：只开放产物目录与日志导出目录（均为应用私有目录的子目录）。 -->
+<paths>
+    <files-path
+        name="artifacts"
+        path="artifacts/" />
+    <cache-path
+        name="exports"
+        path="exports/" />
+</paths>

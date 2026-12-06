@@ -21,9 +21,23 @@
             android:name="com.abyss.tools.plugin.UI_ENTRIES"
             android:value="com.abyss.plugin.appbuilder.BuilderActivity" />
 
+        <!-- 构建产物安装与日志导出经 FileProvider 授权（仅应用私有目录的子目录） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 插件首页（Material 3）：概览 / 构建 / 日志 / 设置 -->
         <activity
             android:name=".BuilderActivity"
-            android:exported="true">
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
