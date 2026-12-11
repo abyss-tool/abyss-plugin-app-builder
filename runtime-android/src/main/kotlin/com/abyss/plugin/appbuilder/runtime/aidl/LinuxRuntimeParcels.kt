@@ -117,3 +117,10 @@ data class PtyHandleData(
     val rows: Int,
     val fd: Int,
 ) : Parcelable
+
+@Parcelize
+data class LinuxSessionBundleData(
+    val sessionId: String,
+    val session: android.os.IBinder,
+    val grant: SessionGrantData,
+) : Parcelable

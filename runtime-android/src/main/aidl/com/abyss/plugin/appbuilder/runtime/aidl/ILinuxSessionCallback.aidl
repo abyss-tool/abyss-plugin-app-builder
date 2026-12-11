@@ -1,7 +1,7 @@
 // ILinuxSessionCallback.aidl —— 会话状态推送（ARC-101 FR-008）。
 package com.abyss.plugin.appbuilder.runtime.aidl;
 
-import com.abyss.plugin.linux.runtime.RuntimeSessionData;
+import com.abyss.plugin.appbuilder.runtime.aidl.RuntimeSessionData;
 
 oneway interface ILinuxSessionCallback {
     /** 状态/诊断变化推送（10 状态机，见 :runtime-api SessionState）。 */

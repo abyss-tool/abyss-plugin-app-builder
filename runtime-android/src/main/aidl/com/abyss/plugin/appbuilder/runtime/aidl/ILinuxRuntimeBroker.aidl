@@ -9,12 +9,12 @@
 //  - openSession 返回的会话 Binder 由消费方直接调用（此时调用方 = grant 钉定的 driver，
 //    插件逐次核对包名与签名）；grant 过期后用 refreshGrant 为同一会话重新申领；
 //  - 接口只增不改：删除或改语义必须新开动作串并提升宿主 API 版本。
-package com.abyss.tools.plugin.broker;
+package com.abyss.plugin.appbuilder.runtime.aidl;
 
-import com.abyss.plugin.linux.runtime.RuntimeInfoData;
-import com.abyss.plugin.linux.runtime.SessionSpecData;
-import com.abyss.plugin.linux.runtime.SessionGrantData;
-import com.abyss.tools.plugin.broker.LinuxSessionBundleData;
+import com.abyss.plugin.appbuilder.runtime.aidl.RuntimeInfoData;
+import com.abyss.plugin.appbuilder.runtime.aidl.SessionSpecData;
+import com.abyss.plugin.appbuilder.runtime.aidl.SessionGrantData;
+import com.abyss.plugin.appbuilder.runtime.aidl.LinuxSessionBundleData;
 
 interface ILinuxRuntimeBroker {
     /** Linux 运行环境首帧快照（任何通过身份识别的消费方都可读，用于握手引导）。 */

@@ -2,7 +2,7 @@
 // 并发读取、单流 1MB 上限、truncated 如实标注）。
 package com.abyss.plugin.appbuilder.runtime.aidl;
 
-import com.abyss.plugin.linux.runtime.ExecResultData;
+import com.abyss.plugin.appbuilder.runtime.aidl.ExecResultData;
 
 oneway interface IOutputSink {
     /** chunk 为字节流片段；isError 区分 stdout / stderr。 */

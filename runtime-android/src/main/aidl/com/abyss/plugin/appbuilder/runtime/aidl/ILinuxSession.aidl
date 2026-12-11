@@ -10,13 +10,13 @@
 package com.abyss.plugin.appbuilder.runtime.aidl;
 
 import android.os.ParcelFileDescriptor;
-import com.abyss.plugin.linux.runtime.RuntimeSessionData;
-import com.abyss.plugin.linux.runtime.ExecCommandData;
-import com.abyss.plugin.linux.runtime.ExecResultData;
-import com.abyss.plugin.linux.runtime.SessionGrantData;
-import com.abyss.plugin.linux.runtime.PtyHandleData;
-import com.abyss.plugin.linux.runtime.ILinuxSessionCallback;
-import com.abyss.plugin.linux.runtime.IOutputSink;
+import com.abyss.plugin.appbuilder.runtime.aidl.RuntimeSessionData;
+import com.abyss.plugin.appbuilder.runtime.aidl.ExecCommandData;
+import com.abyss.plugin.appbuilder.runtime.aidl.ExecResultData;
+import com.abyss.plugin.appbuilder.runtime.aidl.SessionGrantData;
+import com.abyss.plugin.appbuilder.runtime.aidl.PtyHandleData;
+import com.abyss.plugin.appbuilder.runtime.aidl.ILinuxSessionCallback;
+import com.abyss.plugin.appbuilder.runtime.aidl.IOutputSink;
 
 interface ILinuxSession {
     RuntimeSessionData getState();
