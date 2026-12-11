@@ -75,7 +75,7 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         }
         connection = conn
         if (!latch.await(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-            releaseQuietly()
+            disconnect()
             return false
         }
         broker = linked ?: return false
@@ -154,22 +154,21 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         maxConcurrentExec = 0,
         requestedFeatures = listOf(FEATURE_EXEC, FEATURE_FILE_IO),
         clientTag = CLIENT_TAG,
+        imageId = null,
+        rootfsId = null,
     )
 
     /** 会话句柄：每次调用都携带 grant；文件 IO 经临时文件 + ParcelFileDescriptor。 */
     private class SessionProxy(private val session: ILinuxSession) : SessionPort {
 
-        override fun exec(command: ExecRequest, grant: GrantPolicy.GrantToken, sink: OutputSink) =
-            exec(command, grant, sink) // 桥接重载见下
-
-        private fun exec(
-            command: ExecRequest,
-            grant: GrantPolicy.GrantToken,
-            sink: OutputSink,
-        ): com.abyss.plugin.appbuilder.runtime.ExecOutcome {
+        override fun exec(command: ExecRequest, grant: GrantPolicy.GrantToken, sink: OutputSink): com.abyss.plugin.appbuilder.runtime.ExecOutcome {
             val remoteSink = object : IOutputSink.Stub() {
                 override fun onChunk(chunk: ByteArray?, isError: Boolean) {
                     if (chunk != null) sink.onChunk(chunk, isError)
+                }
+
+                override fun onResult(result: ExecResultData?) {
+                    // 终局结果以 exec 的返回值为准（同步调用）；流式回调无须在此重复消费。
                 }
             }
             val result: ExecResultData = try {
@@ -232,7 +231,6 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
 
         private const val CONNECT_TIMEOUT_MS = 8_000L
 
-        private val FEATURE_IDS = setOf(FEATURE_EXEC, FEATURE_FILE_IO)
     }
 }
 
