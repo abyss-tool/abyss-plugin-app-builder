@@ -3,6 +3,16 @@
 本文件遵循「一版一条」纪律：每个发布版本一个 `## v*` 条目；发布时由
 插件 CI 校验当前版本必须有对应条目。
 
+## v0.4.1
+
+**PTY 契约 v2 副本同步（无行为变更）。**
+
+- `runtime-android` 的 `ILinuxSession` AIDL 与 `PtyHandleData` Parcelable 副本同步主壳 / Linux 插件的契约 v2：`openPtyFd` 返回 `PtyHandleData`（ptyId + 主端 PFD），`PtyHandleData` 增 `masterPfd` 字段（`fd` 占位恒 -1）。
+- 构建器不消费 PTY（会话代理只用 exec / 文件读写），本次为纯契约镜像同步 —— 上游契约变更后三仓副本保持一致（单一事实源在主壳侧）。
+- 版本一致性：`plugin.json` / `patches/index.json` 同步 0.4.1；`versionCode` 递增。
+
+> 契约签名变更（openPtyFd 返回类型）需要主壳与 Linux 插件同批合入；三处副本一致即过门禁。
+
 ## v0.4.0
 
 **经主壳 Linux 能力中介接通运行时会话（runtime-android 绑定层落地）。**
