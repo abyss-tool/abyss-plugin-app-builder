@@ -24,4 +24,6 @@ include(":app")
 // :precheck        静态能力预检 / 路径推荐 / 硬性预检标注
 // :paths / :delivery 三路径编排与产物闭环随 v0.3~v0.6 逐路径落地
 include(":runtime-client")
+include(":runtime-android")
+include(":runtime-android")
 include(":precheck")

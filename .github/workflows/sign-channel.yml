@@ -7,6 +7,10 @@ name: Sign Patch Channel
 
 on:
   workflow_dispatch: {}
+  pull_request:
+    branches: [main]
+    # PR 内通道变更（升版）时自动补签：签名只能由持有 RELEASE_SIGNING_KEY 的
+    # Actions 产出；pull_request 触发让签名直接落在 PR 分支上，验签门禁随之转绿。
 
 concurrency:
   group: sign-channel
@@ -21,8 +25,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout
+      - name: Checkout (PR 分支头)
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5

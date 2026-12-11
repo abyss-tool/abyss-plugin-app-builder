@@ -45,6 +45,12 @@ BASE_IMPL_KEYWORDS = ("ILinuxRuntime", "proot", "rootfs", "qemu", "ptrace", "rik
 SCAN_EXEMPT = (
     "tools/validate_plugin.py",   # CI 脚本自身
     "patches/",                   # 补丁通道载荷（小数据）
+    # 契约镜像豁免（2026-12 增补）：runtime-android/ 持有主壳 ILinuxRuntimeBroker /
+    # ILinuxSession 契约的客户端侧 AIDL + Parcelable 副本（ARC-103 §5「AIDL 客户端」
+    # 落地）。AIDL 接口名与字段名（rootfsId 等）来自契约本身，是消费侧镜像而非底座
+    # 实现 —— 底座实现（引擎启动 / 载荷 / 授权）仍零引用，扫描范围不变。
+    "runtime-android/src/main/aidl/",
+    "runtime-android/src/main/kotlin/com/abyss/plugin/appbuilder/runtime/aidl/",
 )
 
 errors = []
@@ -149,7 +155,15 @@ for path in Path(".").rglob("*"):
     except Exception:
         continue
     for kw in BASE_IMPL_KEYWORDS:
-        if kw.lower() in text.lower():
+        # 词边界匹配（2026-12 增补）：ILinuxRuntimeBroker（主壳中介，合法镜像）不再
+        # 误命中 ILinuxRuntime（Linux 插件全权接口，本仓零引用的红线本体）。其余关键字
+        # 仍为普通子串扫描。
+        matched = (
+            re.search(r"\b" + re.escape(kw) + r"\b", text)
+            if kw == "ILinuxRuntime"
+            else kw.lower() in text.lower()
+        )
+        if matched:
             hits.append(f"{path.as_posix()}: {kw}")
 for hit in hits:
     fail(f"底座实现关键字残留 → {hit}（底座已迁至 abyss-plugin-linux，本仓为瘦客户端）")

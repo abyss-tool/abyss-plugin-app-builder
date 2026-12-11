@@ -106,7 +106,11 @@ object BuilderController {
             if (appContext != null) return
             val app = context.applicationContext
             appContext = app
-            environment = HostEnvironment(app)
+            environment = HostEnvironment(app).also { env ->
+                // 主壳已安装时接上 Linux 能力中介的 Android 绑定层；否则保持 mediator 为空
+                // （界面如实显示「中介不可用」，不把构建谎报为可用）。
+                env.mediator = BrokerWiring.broker(app)
+            }
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             state = state.copy(
                 settings = BuilderSettings(

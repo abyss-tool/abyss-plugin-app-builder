@@ -3,6 +3,18 @@
 本文件遵循「一版一条」纪律：每个发布版本一个 `## v*` 条目；发布时由
 插件 CI 校验当前版本必须有对应条目。
 
+## v0.4.0
+
+**经主壳 Linux 能力中介接通运行时会话（runtime-android 绑定层落地）。**
+
+- 新增 `:runtime-android` 模块（Android library · AIDL + Parcelize）：持有主壳 `ILinuxRuntimeBroker` / `ILinuxSession` 契约的客户端侧副本（逐字镜像主仓 `core/linux-runtime`，字段名与顺序与主壳保持一致 —— Parcelize 按构造顺序读写，漂移即跨进程错位），以及 `LinuxBrokerAdapter` 绑定层：绑定主壳中介服务（动作串 `com.abyss.tools.plugin.action.LINUX_RUNTIME_BROKER`，永不直连 Linux 插件），会话 Binder 由主壳下发后直接调用。
+- `BrokerWiring`：主壳已安装时把 `LinuxBrokerAdapter` 接进 `HostEnvironment.mediator`；主壳未安装或中介未发布时保持既有「中介不可用」如实降级，不把构建谎报为可用。
+- 会话代理 `SessionProxy`：exec 输出经 `IOutputSink` 分块回调；`writeFile` 经临时文件 + `ParcelFileDescriptor`；`readFile` 读尽回传字节；grant 过期前 30 秒经主壳 `refreshGrant` 续签（既有 `BuildRunner` 心跳逻辑不变）。
+- 门禁更新：`tools/validate_plugin.py` 底座关键字扫描改为词边界匹配 `ILinuxRuntime`（`ILinuxRuntimeBroker` 主壳中介不再误伤），并为 `runtime-android` 契约镜像目录（AIDL 与 Parcelable 副本）增加显式豁免 —— 理由见脚本内注释；底座实现（引擎 / 载荷 / 授权）仍零引用。
+- 版本一致性：`plugin.json` / `app` `versionName` / `patches/index.json` 三处同步 0.4.0；`versionCode` 递增。
+
+> 真机上的端到端联调（主壳中介 → Linux 插件会话 → 构建产物）未在本仓 CI 覆盖范围内验证；CI 覆盖编译与 JVM 单元测试。
+
 ## v0.1.0
 
 - 插件框架期骨架：plugin.json manifest（含 Shizuku 独立授权声明）/

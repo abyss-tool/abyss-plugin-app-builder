@@ -8,4 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     // Compose 编译器插件（Kotlin 2.x 起随 Kotlin 同版本发布）
     alias(libs.plugins.kotlin.compose) apply false
+    // Android library 模块（:runtime-android —— AIDL 契约副本 + 中介绑定层）
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.parcelize) apply false
 }
