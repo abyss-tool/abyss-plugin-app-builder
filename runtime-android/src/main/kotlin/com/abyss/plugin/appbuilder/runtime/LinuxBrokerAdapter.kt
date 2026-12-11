@@ -154,8 +154,6 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         maxConcurrentExec = 0,
         requestedFeatures = listOf(FEATURE_EXEC, FEATURE_FILE_IO),
         clientTag = CLIENT_TAG,
-        imageId = null,
-        rootfsId = null,
     )
 
     /** 会话句柄：每次调用都携带 grant；文件 IO 经临时文件 + ParcelFileDescriptor。 */
