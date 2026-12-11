@@ -23,7 +23,7 @@ android {
         val version = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
             .find(manifestJson)?.groupValues?.getOrNull(1) ?: "0.1.0"
         versionName = version
-        versionCode = 1
+        versionCode = 2
     }
 
     signingConfigs {
@@ -76,6 +76,7 @@ kotlin {
 dependencies {
     // ── 瘦客户端模块（ARC-103 §5）──────────────────────────────
     implementation(project(":runtime-client"))
+    implementation(project(":runtime-android"))
     implementation(project(":precheck"))
 
     // Material 3 界面（Compose BOM 与主仓同线）。契约仍以镜像副本内置
