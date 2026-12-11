@@ -20,8 +20,8 @@ data class MountSpecData(
 data class SessionSpecData(
     val preferredDomain: String,
     val allowDomainFallback: Boolean,
-    val rootfsId: String?,
-    val imageId: String?,
+    val rootfsId: String? = null,
+    val imageId: String? = null,
     val workspaceSizeMb: Int,
     val env: Map<String, String>,
     val mounts: List<MountSpecData>,
