@@ -1,5 +1,6 @@
 package com.abyss.plugin.appbuilder.runtime.aidl
 
+import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
@@ -115,7 +116,10 @@ data class PtyHandleData(
     val ptyId: String,
     val cols: Int,
     val rows: Int,
+    /** v2 修订后恒为 -1：实际主端描述符经 masterPfd（ParcelFileDescriptor）跨进程传递。 */
     val fd: Int,
+    /** v2 修订增补：PTY 主端描述符（跨进程可用的真实通道；fd 字段保留占位）。 */
+    val masterPfd: ParcelFileDescriptor? = null,
 ) : Parcelable
 
 @Parcelize

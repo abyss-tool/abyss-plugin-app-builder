@@ -1,7 +1,7 @@
 {
   "id": "abyss-plugin-app-builder",
   "name": "应用构建器",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "minHost": 2,
   "minApp": "0.10.0",
   "category": "dev",
@@ -22,6 +22,7 @@
       "reason": "构建需要 Linux 运行环境（PRoot 用户态 / QEMU 完整系统），由 Linux 插件统一提供并持有 Shizuku 授权。"
     }
   ],
+  "packageName": "com.abyss.plugin.appbuilder",
   "entry": "com.abyss.plugin.appbuilder.AppBuilderPlugin",
   "repo": "abyss-tool/abyss-plugin-app-builder",
   "patchChannel": "https://raw.githubusercontent.com/abyss-tool/abyss-plugin-app-builder/main/patches/index.json",
