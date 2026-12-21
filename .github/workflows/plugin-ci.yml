@@ -43,6 +43,14 @@ jobs:
           chmod +x tools/validate_plugin.py
           python3 tools/validate_plugin.py
 
+      # ── Abyss Substratum M0：扩展声明门禁（abyss-extension-v1）。规则与
+      #    abyss-plugin-linux / 插件中心的同名门禁逐条镜像 —— 本仓声明的是
+      #    TASK_STEP（service 槽位），坏声明在插件仓就拦下，不带到索引。
+      - name: Extension declarations gate (abyss-extension-v1)
+        run: |
+          python3 tools/extension_point_lint.py --self-test
+          python3 tools/extension_point_lint.py
+
   build:
     name: Gradle 构建 + 纯 JVM 单测（N-APP-001 FR-006）
     runs-on: ubuntu-latest
