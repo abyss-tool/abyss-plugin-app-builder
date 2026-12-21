@@ -5,12 +5,19 @@
 
 ## v0.4.1
 
-**PTY 契约 v2 副本同步（无行为变更）。**
+**PTY 契约 v2 副本同步（无行为变更）；声明 `TASK_STEP` 扩展点（Abyss Substratum M0）。**
 
 - `runtime-android` 的 `ILinuxSession` AIDL 与 `PtyHandleData` Parcelable 副本同步主壳 / Linux 插件的契约 v2：`openPtyFd` 返回 `PtyHandleData`（ptyId + 主端 PFD），`PtyHandleData` 增 `masterPfd` 字段（`fd` 占位恒 -1）。
 - 构建器不消费 PTY（会话代理只用 exec / 文件读写），本次为纯契约镜像同步 —— 上游契约变更后三仓副本保持一致（单一事实源在主壳侧）。
 - 版本一致性：`plugin.json` / `patches/index.json` 同步 0.4.1；`versionCode` 递增。
+- 扩展点声明（`plugin.json` v3，契约 `abyss-extension-v1`）：三条构建路径与产物校验登记为 4 个
+  `TASK_STEP`（`service` 槽位，所需能力 `linux-runtime-v1`，所需特性 `EXEC` / `FILE_IO`）。
+  `minHost` 保持 2 —— 新增的两个顶层键是只增不减的增量，旧宿主忽略。
+- 门禁：`tools/extension_point_lint.py`（与 Linux 插件仓同名脚本逐条镜像）接入 Plugin CI。
 
+> 扩展点声明只是契约登记：三条路径能否真正跑通，仍取决于 Linux 插件是否装好对应的工具链资产
+> （Anpyra / aapt2 / Gradle）；本仓 CI 不覆盖端到端构建。
+>
 > 契约签名变更（openPtyFd 返回类型）需要主壳与 Linux 插件同批合入；三处副本一致即过门禁。
 
 ## v0.4.0

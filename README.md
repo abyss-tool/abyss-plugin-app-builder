@@ -5,7 +5,7 @@
 ### 手机端 APK 构建 —— 三条构建路径 · 用户自由选择 · 依赖 Linux 插件运行环境
 
 [![Plugin CI](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml/badge.svg?branch=main)](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml)
-![Version](https://img.shields.io/badge/version-0.3.0-7EC8FF)
+![Version](https://img.shields.io/badge/version-0.4.1-7EC8FF)
 ![Category](https://img.shields.io/badge/分类-开发与构建-4FD8EB)
 ![Status](https://img.shields.io/badge/状态-框架预览-1A222D)
 
@@ -25,7 +25,7 @@
 | --- | --- |
 | 插件 ID | `abyss-plugin-app-builder` |
 | 分类 | 开发与构建（dev） |
-| 版本 | v0.3.0（Material 3 界面 · 运行时接入） |
+| 版本 | v0.4.1（经主壳中介接通运行时会话 · 声明 `TASK_STEP` 扩展点） |
 | 最低宿主 | App v0.10.0 / HOST_API v2 |
 | 依赖 | [abyss-plugin-linux](https://github.com/abyss-tool/abyss-plugin-linux) `linux-runtime-v1 >=0.2.0 <1.0.0`（非可选） |
 | 仓库 | [abyss-tool/abyss-plugin-app-builder](https://github.com/abyss-tool/abyss-plugin-app-builder) |
@@ -65,6 +65,22 @@ Linux 运行环境（abyss-plugin-linux · PRoot 用户态 / QEMU 完整系统�
 ```
 
 导入项目后**静态预检只提示、不拦截**：每条路径给出推荐理由与风险提示，最终由用户三选一；构建失败可低成本切换路径再试（不清产物、不重导项目）。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 扩展点（Abyss Substratum M0 · v0.4.1 起）
+
+本插件在 `plugin.json` 里把构建流程登记为 4 个 `TASK_STEP` 扩展点（契约 `abyss-extension-v1`，
+落在无界面的 `service` 槽位；所需能力 `linux-runtime-v1`，所需特性 `EXEC` / `FILE_IO`）：
+
+| 扩展点 id | 提供的步骤 |
+| --- | --- |
+| `abyss-plugin-app-builder.step.anpyra` | 路径一：Anpyra 纯 Python 构建 |
+| `abyss-plugin-app-builder.step.aapt2-shell` | 路径二：aapt2 + 固定壳 DEX |
+| `abyss-plugin-app-builder.step.gradle` | 路径三：标准 Gradle 构建 |
+| `abyss-plugin-app-builder.step.verify` | 产物读取与校验 |
+
+声明经插件中心索引签名下发，宿主据此把这些步骤纳入跨插件的蓝图编排（`N-SUB-001` FR-007，
+编排界面属后续里程碑）。**声明即契约登记，不代表三条路径已端到端跑通**：能否构建取决于
+Linux 运行环境是否装好对应工具链资产。清单形态由 `tools/extension_point_lint.py` 在 CI 守护。
 
 ## 安装
 
