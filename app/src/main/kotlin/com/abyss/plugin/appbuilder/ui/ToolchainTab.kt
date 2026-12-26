@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.abyss.plugin.appbuilder.BuilderController
 import com.abyss.plugin.appbuilder.runtime.BuilderState
 import com.abyss.plugin.appbuilder.runtime.ComponentStatus
+import com.abyss.plugin.appbuilder.runtime.ToolchainStatus
 
 /**
  * 工具链页：当前构建路径需要的组件逐项显示「已安装（版本）/ 缺失」，一键安装

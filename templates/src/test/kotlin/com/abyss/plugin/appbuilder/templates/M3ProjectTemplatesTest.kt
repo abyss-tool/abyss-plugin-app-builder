@@ -56,7 +56,8 @@ class M3ProjectTemplatesTest {
         assertTrue(build.contains("compileSdk = ${M3ProjectTemplates.COMPILE_SDK}"))
         assertTrue(build.contains("minSdk = ${M3ProjectTemplates.MIN_SDK}"))
         assertTrue(build.contains("targetSdk = ${M3ProjectTemplates.TARGET_SDK}"))
-        assertTrue(build.contains(M3ProjectTemplates.AGP_VERSION))
+        // AGP 版本写在根构建脚本（apply false），app 模块只声明插件 id。
+        assertTrue(M3ProjectTemplates.files(M3Template.EMPTY, "E", "com.example.e").getValue("build.gradle.kts").contains(M3ProjectTemplates.AGP_VERSION))
         assertTrue(build.contains(M3ProjectTemplates.COMPOSE_BOM))
     }
 

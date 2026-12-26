@@ -14,6 +14,8 @@ import com.abyss.plugin.appbuilder.runtime.BuildPath
 import com.abyss.plugin.appbuilder.runtime.BuildPlans
 import com.abyss.plugin.appbuilder.runtime.BuildRunner
 import com.abyss.plugin.appbuilder.runtime.BuildStage
+import com.abyss.plugin.appbuilder.runtime.GrantPolicy
+import com.abyss.plugin.appbuilder.runtime.OutputSink
 import com.abyss.plugin.appbuilder.runtime.ExecRequest
 import com.abyss.plugin.appbuilder.runtime.BuilderEvent
 import com.abyss.plugin.appbuilder.runtime.BuilderReducer
@@ -23,12 +25,17 @@ import com.abyss.plugin.appbuilder.runtime.BuilderTab
 import com.abyss.plugin.appbuilder.runtime.HostProbe
 import com.abyss.plugin.appbuilder.runtime.LogBuffer
 import com.abyss.plugin.appbuilder.runtime.PathVerdict
+import com.abyss.plugin.appbuilder.runtime.ProjectArchiveSource
 import com.abyss.plugin.appbuilder.runtime.ProjectRef
 import com.abyss.plugin.appbuilder.runtime.RuntimeBinding
 import com.abyss.plugin.appbuilder.runtime.RuntimeFault
 import com.abyss.plugin.appbuilder.runtime.RuntimeGate
 import com.abyss.plugin.appbuilder.runtime.RuntimeStatus
 import com.abyss.plugin.appbuilder.runtime.SessionPort
+import com.abyss.plugin.appbuilder.runtime.ToolchainCatalog
+import com.abyss.plugin.appbuilder.runtime.ToolchainStatus
+import com.abyss.plugin.appbuilder.templates.M3ProjectTemplates
+import com.abyss.plugin.appbuilder.templates.M3Template
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -440,7 +447,7 @@ object BuilderController {
                 postMessage("构建环境软件包已安装")
                 refreshToolchain()
             } catch (error: Exception) {
-                logs.appendSystem("system", "构建环境安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine}", System.currentTimeMillis())
+                logs.appendSystem("system", "构建环境安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine()}", System.currentTimeMillis())
                 postMessage("构建环境安装失败：${RuntimeFault.fromThrowable(error).hint}")
             } finally {
                 toolchainBusy = false
@@ -464,7 +471,7 @@ object BuilderController {
                 postMessage("Android SDK 安装完成")
                 refreshToolchain()
             } catch (error: Exception) {
-                logs.appendSystem("system", "Android SDK 安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine}", System.currentTimeMillis())
+                logs.appendSystem("system", "Android SDK 安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine()}", System.currentTimeMillis())
                 postMessage("Android SDK 安装失败：${RuntimeFault.fromThrowable(error).hint}")
             } finally {
                 toolchainBusy = false

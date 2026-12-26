@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.abyss.plugin.appbuilder.BuilderController
 import com.abyss.plugin.appbuilder.runtime.BuilderState
+import com.abyss.plugin.appbuilder.precheck.ProjectProfile
 import com.abyss.plugin.appbuilder.templates.M3ProjectTemplates
 import com.abyss.plugin.appbuilder.templates.M3Template
 
@@ -66,7 +67,7 @@ internal fun ProjectTab(state: BuilderState, onPickProject: () -> Unit) {
         item { SectionTitle("当前项目") }
         item {
             val project = state.project
-            val profile = BuilderController.profile
+            val profile: ProjectProfile? = BuilderController.profile
             if (project == null) {
                 Card(Modifier.fillMaxWidth()) {
                     EmptyState(

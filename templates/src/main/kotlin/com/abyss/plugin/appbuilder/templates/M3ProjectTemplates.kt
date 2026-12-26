@@ -48,8 +48,7 @@ object M3ProjectTemplates {
     fun files(template: M3Template, appName: String, packageName: String): Map<String, String> {
         val name = sanitizeAppName(appName)
         val pkg = sanitizePackageName(packageName)
-        val path = pkg.replace('.', '/') + "/"
-        val root = "app/src/main/kotlin/$path"
+        val root = "app/src/main/kotlin/" + pkg.replace('.', '/')
         val manifest = buildManifest(template)
         return linkedMapOf(
             "settings.gradle.kts" to SETTINGS.replace("{{APP_NAME}}", name),
