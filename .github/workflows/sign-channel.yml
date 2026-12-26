@@ -79,3 +79,87 @@ jobs:
             git push
             echo "[sign] ✓ 通道签名已入库"
           fi
+
+  # ── 跨仓补签（手动触发 · 仅交付 artifact）────────────────────────────
+  # 新插件仓首次落地时还没有自己的 RELEASE_SIGNING_KEY（密钥只在持有它的仓库里，
+  # 无法经 API 复制）。本任务用本仓密钥为同组织内 abyss-tool/abyss-plugin-* 仓的
+  # patches/index.json 产出 detached 签名，并以 artifact 交付；取回人把
+  # index.json.minisig 提交到目标仓的 patches/ 目录即可（目标仓 CI 仍会验签）。
+  # 用法：Actions → Sign Patch Channel → Run workflow → repo / ref。
+  sign-external:
+    name: Sign external plugin channel (artifact)
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.repo != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate target
+        env:
+          TARGET_REPO: ${{ github.event.inputs.repo }}
+          TARGET_REF: ${{ github.event.inputs.ref }}
+        run: |
+          if ! printf '%s' "$TARGET_REPO" | grep -Eq '^abyss-tool/abyss-plugin-[a-z0-9-]+$'; then
+            echo "::error::只允许为 abyss-tool/abyss-plugin-* 仓库签名 → $TARGET_REPO"
+            exit 1
+          fi
+          if ! printf '%s' "$TARGET_REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::ref 形态非法 → $TARGET_REF"
+            exit 1
+          fi
+
+      - name: Checkout target plugin (read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.inputs.repo }}
+          ref: ${{ github.event.inputs.ref }}
+          path: target
+          persist-credentials: false
+
+      - name: Checkout signer tooling (this repository)
+        uses: actions/checkout@v4
+        with:
+          path: signer
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pynacl
+        run: pip install --quiet pynacl
+
+      - name: Prepare signing keys (N-SEC-001)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::缺少 RELEASE_SIGNING_KEY secret（raw Ed25519 seed base64 单行）"
+            exit 1
+          fi
+          SIGNING_DIR="$RUNNER_TEMP/abyss-manifest-signing"
+          mkdir -p "$SIGNING_DIR"
+          printf '%s' "$RELEASE_SIGNING_KEY" > "$SIGNING_DIR/seed.txt"
+          cat > "$SIGNING_DIR/pubkey.txt" <<'PK'
+          untrusted comment: Abyss-Tools manifest signing public key (meng4117222)
+          RWRx16ORC4gsdxs6DsnctDYagiRptPX1NgFcVpQNYqh/BXGhPAHebh3B
+          PK
+          echo "SEED_FILE=$SIGNING_DIR/seed.txt" >> "$GITHUB_ENV"
+          echo "PUBKEY_FILE=$SIGNING_DIR/pubkey.txt" >> "$GITHUB_ENV"
+
+      - name: Sign target channel
+        run: |
+          if [ ! -f target/patches/index.json ]; then
+            echo "::error::目标仓没有 patches/index.json"
+            exit 1
+          fi
+          python3 signer/tools/minisign_py.py sign target/patches/index.json \
+            --seed-file "$SEED_FILE" --pubkey-file "$PUBKEY_FILE" \
+            --trusted-comment "abyss-plugin-channel"
+          python3 signer/tools/minisign_py.py verify target/patches/index.json --pubkey-file "$PUBKEY_FILE"
+
+      - name: Upload signature artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: channel-signature
+          path: target/patches/index.json.minisig
+          if-no-files-found: error
