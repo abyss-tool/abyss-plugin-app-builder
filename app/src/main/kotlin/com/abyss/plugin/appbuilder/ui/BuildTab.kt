@@ -156,6 +156,25 @@ private fun ConfigPage(state: BuilderState, onPickProject: () -> Unit) {
             }
         }
 
+        BuilderController.profile?.let { profile ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("自动识别：${profile.type.label}", style = MaterialTheme.typography.titleSmall)
+                    val facts = buildList {
+                        add("推荐 ${profile.recommendedPath.id.removePrefix("path.")}")
+                        if (profile.languages.isNotEmpty()) add(profile.languages.joinToString(" / "))
+                        if (profile.usesCompose) add("Compose")
+                        if (profile.modules.size > 1) add("${profile.modules.size} 个模块")
+                        add(if (profile.requiredPackages.isEmpty()) "无需额外环境" else "需安装 ${profile.requiredPackages.size} 个软件包")
+                    }
+                    Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    state.verdict?.warnings?.get(state.path)?.let { warning ->
+                        Text(warning, style = MaterialTheme.typography.bodySmall, color = colors.error)
+                    }
+                }
+            }
+        }
+
         SectionTitle("构建路径")
         Row(
             Modifier
@@ -274,6 +293,25 @@ private fun ConfigPage(state: BuilderState, onPickProject: () -> Unit) {
                                 onCheckedChange = { value ->
                                     BuilderController.dispatch(
                                         BuilderEvent.OptionsChanged(state.options.copy(verboseLogs = value)),
+                                    )
+                                },
+                                enabled = !building,
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("自动安装构建环境", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text = "构建前先安装 JDK / Gradle / Android SDK 等缺失组件（首次约 5–15 分钟）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = state.options.autoInstallToolchain,
+                                onCheckedChange = { value ->
+                                    BuilderController.dispatch(
+                                        BuilderEvent.OptionsChanged(state.options.copy(autoInstallToolchain = value)),
                                     )
                                 },
                                 enabled = !building,

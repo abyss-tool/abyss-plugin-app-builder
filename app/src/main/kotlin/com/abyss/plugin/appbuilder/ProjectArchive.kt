@@ -3,7 +3,11 @@ package com.abyss.plugin.appbuilder
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.abyss.plugin.appbuilder.precheck.ProjectInput
 import com.abyss.plugin.appbuilder.precheck.ProjectShape
+import com.abyss.plugin.appbuilder.runtime.ProjectRef
+import com.abyss.plugin.appbuilder.templates.M3ProjectTemplates
+import com.abyss.plugin.appbuilder.templates.M3Template
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
@@ -146,6 +150,112 @@ object ProjectArchive {
                 sink?.invoke(path, entry)
             }
         }
+    }
+
+    // ── 项目自动识别输入（文件清单 + 关键清单内容）与模板工程 ─────────────
+
+    private const val TEMPLATE_SCHEME = "m3://"
+    private const val MAX_KEY_FILE_BYTES = 64 * 1024
+    private val keyFiles = setOf(
+        "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts",
+        "AndroidManifest.xml", "package.json", "pubspec.yaml",
+    )
+
+    /** 模板工程的虚拟 Uri（不对应任何目录；构建时按模板即时打包）。 */
+    fun templateUri(template: M3Template, packageName: String, appName: String): String =
+        "$TEMPLATE_SCHEME${template.id}/$packageName?name=${Uri.encode(appName)}"
+
+    fun isTemplate(treeUri: String): Boolean = treeUri.startsWith(TEMPLATE_SCHEME)
+
+    /** 模板工程 → zip（纯本地，不需要运行环境）。 */
+    fun templateZip(template: M3Template, appName: String, packageName: String): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { out ->
+            M3ProjectTemplates.files(template, appName, packageName).forEach { (path, content) ->
+                out.putNextEntry(ZipEntry(path))
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.closeEntry()
+            }
+            out.finish()
+        }
+        return bytes.toByteArray()
+    }
+
+    private data class TemplateRef(val template: M3Template, val packageName: String, val appName: String)
+
+    private fun parseTemplate(treeUri: String): TemplateRef? {
+        if (!isTemplate(treeUri)) return null
+        val body = treeUri.removePrefix(TEMPLATE_SCHEME)
+        val templateId = body.substringBefore('/')
+        val rest = body.substringAfter('/', "")
+        val packageName = rest.substringBefore('?')
+        val appName = Uri.decode(rest.substringAfter("name=", ""))
+        val template = M3Template.entries.firstOrNull { it.id == templateId } ?: return null
+        return TemplateRef(template, packageName, appName)
+    }
+
+    /** 项目归档：模板工程按模板生成，普通目录打成 zip。 */
+    fun archiveFor(context: Context, project: ProjectRef): ByteArray {
+        val template = parseTemplate(project.treeUri)
+        if (template != null) return templateZip(template.template, template.appName, template.packageName)
+        return readArchive(context, Uri.parse(project.treeUri))
+    }
+
+    /** 自动识别的输入：相对路径清单 + 关键清单文件内容（各不超过 64KB）。 */
+    fun scanProfile(context: Context, treeUri: Uri): ProjectInput {
+        val paths = ArrayList<String>()
+        val contents = HashMap<String, String>()
+        try {
+            walk(
+                context, treeUri, DocumentsContract.getTreeDocumentId(treeUri), null, 0, Scan(),
+                { path, entry ->
+                    paths += path
+                    if (entry.name in keyFiles && entry.name !in contents) {
+                        val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.id)
+                        val text = context.contentResolver.openInputStream(fileUri)?.use { stream ->
+                            val buffer = ByteArray(MAX_KEY_FILE_BYTES)
+                            var filled = 0
+                            while (filled < buffer.size) {
+                                val read = stream.read(buffer, filled, buffer.size - filled)
+                                if (read < 0) break
+                                filled += read
+                            }
+                            String(buffer, 0, filled, Charsets.UTF_8)
+                        }
+                        if (text != null) contents[path] = text
+                    }
+                },
+                "",
+            )
+        } catch (error: IllegalStateException) {
+            throw error
+        } catch (error: Exception) {
+            throw unreadable("无法读取项目目录：${error.message}")
+        }
+        return ProjectInput(files = paths, contents = contents)
+    }
+
+    /** 由识别输入推导预检特征（与目录遍历版 `scan` 同口径）。 */
+    fun featuresOf(input: ProjectInput): ProjectShape.Features {
+        val files = input.files.map { it.replace('\\', '/') }
+        val basename = { path: String -> path.substringAfterLast('/') }
+        val settings = files.any { basename(it) in settingsFiles }
+        val moduleDirs = files.count { basename(it) in gradleFiles && it.count { c -> c == '/' } == 1 }
+        val res = files.any { it.startsWith("res/") || it.contains("/res/") }
+        val gradle = files.any { basename(it) in gradleFiles }
+        val java = files.any { it.endsWith(".java", ignoreCase = true) }
+        val kotlin = files.any { it.endsWith(".kt", ignoreCase = true) }
+        val python = files.any { it.endsWith(".py", ignoreCase = true) }
+        val assetsHtml = files.any { it.contains("assets/") && it.endsWith(".html", ignoreCase = true) }
+        return ProjectShape.Features(
+            hasResDir = res,
+            hasBuildGradle = gradle,
+            hasJavaSources = java,
+            hasKotlinSources = kotlin,
+            hasMultiModule = settings && moduleDirs >= 2,
+            hasAssetsHtml = assetsHtml,
+            isAnpyraSubset = !res && !gradle && !java && !kotlin && python,
+        )
     }
 
     private fun children(context: Context, treeUri: Uri, parentId: String): List<Entry> {

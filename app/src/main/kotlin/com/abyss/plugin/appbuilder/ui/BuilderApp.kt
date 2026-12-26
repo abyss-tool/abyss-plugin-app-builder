@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
@@ -86,6 +87,9 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
     val wide = LocalConfiguration.current.screenWidthDp >= RAIL_MIN_WIDTH_DP
     var menuOpen by remember { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    // 设置从底部弹层进入，底部导航只保留五个目的地（Material 3 导航栏建议上限）。
+    val navTabs = BuilderTab.entries.filter { it != BuilderTab.SETTINGS }
 
     BuilderTheme(dynamicColor = current.settings.dynamicColor) {
         Scaffold(
@@ -104,6 +108,9 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
                         }
                     },
                     actions = {
+                        IconButton(onClick = { settingsOpen = true }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "设置")
+                        }
                         IconButton(onClick = { BuilderController.refreshRuntime() }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "重新检测运行环境")
                         }
@@ -146,7 +153,7 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
             bottomBar = {
                 if (!wide) {
                     NavigationBar {
-                        BuilderTab.entries.forEach { tab ->
+                        navTabs.forEach { tab ->
                             NavigationBarItem(
                                 selected = current.tab == tab,
                                 onClick = { BuilderController.dispatch(BuilderEvent.TabSelected(tab)) },
@@ -163,7 +170,7 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
                 if (wide) {
                     NavigationRail {
                         Spacer(Modifier.height(12.dp))
-                        BuilderTab.entries.forEach { tab ->
+                        navTabs.forEach { tab ->
                             NavigationRailItem(
                                 selected = current.tab == tab,
                                 onClick = { BuilderController.dispatch(BuilderEvent.TabSelected(tab)) },
@@ -177,14 +184,23 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when (current.tab) {
                         BuilderTab.OVERVIEW -> OverviewTab(state = current, onPickProject = onPickProject)
+                        BuilderTab.PROJECT -> ProjectTab(state = current, onPickProject = onPickProject)
                         BuilderTab.BUILD -> BuildTab(
                             state = current,
                             onPickProject = onPickProject,
                             onSaveArtifact = onSaveArtifact,
                         )
+                        BuilderTab.TOOLCHAIN -> ToolchainTab(state = current)
                         BuilderTab.LOGS -> LogsTab(state = current)
                         BuilderTab.SETTINGS -> SettingsTab(state = current)
                     }
+                }
+            }
+        }
+        if (settingsOpen) {
+            ModalBottomSheet(onDismissRequest = { settingsOpen = false }) {
+                Column(Modifier.navigationBarsPadding()) {
+                    SettingsTab(state = current)
                 }
             }
         }
@@ -203,7 +219,9 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
 private fun TabIcon(tab: BuilderTab, unreadErrors: Int) {
     val icon: ImageVector = when (tab) {
         BuilderTab.OVERVIEW -> Icons.Filled.Home
-        BuilderTab.BUILD -> Icons.Filled.Build
+        BuilderTab.PROJECT -> Icons.Filled.Create
+        BuilderTab.BUILD -> Icons.Filled.PlayArrow
+        BuilderTab.TOOLCHAIN -> Icons.Filled.Build
         BuilderTab.LOGS -> Icons.Filled.List
         BuilderTab.SETTINGS -> Icons.Filled.Settings
     }

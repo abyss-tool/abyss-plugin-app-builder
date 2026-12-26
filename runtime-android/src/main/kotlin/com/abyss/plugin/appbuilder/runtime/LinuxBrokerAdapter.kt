@@ -31,6 +31,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -51,6 +52,14 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
     private val appContext: Context = context.applicationContext
     private var broker: ILinuxRuntimeBroker? = null
     private var connection: ServiceConnection? = null
+
+    /**
+     * 会话 → 主壳签发的完整 grant。此前把 grant 压成「sessionId + nonce + 时间」再在每次
+     * 调用时用空串重建 callerPackage / callerSignerSha256 等字段，Linux 插件按契约
+     * 校验（包名非空、签名摘要 64 位 hex）必然失败 —— 消费方的每一次会话调用都会被
+     * `E_GRANT_INVALID` 拒绝。现在原样透传主壳签发的 grant，刷新时同步替换。
+     */
+    private val grants = ConcurrentHashMap<String, SessionGrantData>()
 
     /** 连接主壳中介服务；未安装主壳时抛出。调用方必须在后台线程。 */
     @Synchronized
@@ -111,10 +120,11 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
             return RuntimeBinding.Denied(faultOf(error), hintOf(error))
         }
         val session = ILinuxSession.Stub.asInterface(bundle.session)
+        grants[bundle.sessionId] = bundle.grant
         return RuntimeBinding.Authorized(
             sessionId = bundle.sessionId,
             grant = bundle.grant.toToken(),
-            session = SessionProxy(session),
+            session = SessionProxy(session) { token -> token.toData() },
         )
     }
 
@@ -124,7 +134,29 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         } catch (error: Exception) {
             throw mapTransport(error)
         }
+        grants[sessionId] = grant
         return grant.toToken()
+    }
+
+    /** 关闭会话后不再保留其 grant。 */
+    fun forgetGrant(sessionId: String) {
+        grants.remove(sessionId)
+    }
+
+    /** 把令牌还原成主壳签发的完整 grant（按 sessionId + nonce 匹配；对不上时按最小字段重建）。 */
+    private fun GrantPolicy.GrantToken.toData(): SessionGrantData {
+        val full = grants[sessionId]
+        if (full != null && full.nonce == nonce) return full
+        return SessionGrantData(
+            callerPackage = full?.callerPackage.orEmpty(),
+            callerSignerSha256 = full?.callerSignerSha256.orEmpty(),
+            capability = full?.capability.orEmpty(),
+            sessionId = sessionId,
+            nonce = nonce,
+            issuedAtEpochMs = issuedAtEpochMs,
+            expiryEpochMs = expiryEpochMs,
+            hostSignature = full?.hostSignature.orEmpty(),
+        )
     }
 
     // ── 内部 ─────────────────────────────────────────────────────
@@ -157,7 +189,10 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
     )
 
     /** 会话句柄：每次调用都携带 grant；文件 IO 经临时文件 + ParcelFileDescriptor。 */
-    private class SessionProxy(private val session: ILinuxSession) : SessionPort {
+    private class SessionProxy(
+        private val session: ILinuxSession,
+        private val grantData: (GrantPolicy.GrantToken) -> SessionGrantData,
+    ) : SessionPort {
 
         override fun exec(command: ExecRequest, grant: GrantPolicy.GrantToken, sink: OutputSink): com.abyss.plugin.appbuilder.runtime.ExecOutcome {
             val remoteSink = object : IOutputSink.Stub() {
@@ -170,7 +205,7 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
                 }
             }
             val result: ExecResultData = try {
-                session.exec(command.toData(), grant.toData(), remoteSink)
+                session.exec(command.toData(), grantData(grant), remoteSink)
             } catch (error: RemoteException) {
                 throw IllegalStateException("[E_RUNTIME_DEAD] 与 Linux 运行环境的连接已断开：${error.message}", error)
             }
@@ -189,7 +224,7 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
             try {
                 FileOutputStream(scratch).use { it.write(bytes) }
                 ParcelFileDescriptor.open(scratch, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
-                    session.writeFile(relativePath, pfd, grant.toData())
+                    session.writeFile(relativePath, pfd, grantData(grant))
                 }
             } finally {
                 scratch.delete()
@@ -197,13 +232,13 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         }
 
         override fun readFile(relativePath: String, grant: GrantPolicy.GrantToken): ByteArray {
-            val pfd: ParcelFileDescriptor = session.readFile(relativePath, grant.toData())
+            val pfd: ParcelFileDescriptor = session.readFile(relativePath, grantData(grant))
             return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
         }
 
         override fun close(reason: String, grant: GrantPolicy.GrantToken) {
             try {
-                session.close(reason, grant.toData())
+                session.close(reason, grantData(grant))
             } catch (error: RemoteException) {
                 // 会话已不可达：不吞成「成功关闭」，向上抛出由编排器记录。
                 throw IllegalStateException("[E_RUNTIME_DEAD] 关闭会话时连接已断开：${error.message}", error)
@@ -244,17 +279,6 @@ private fun SessionGrantData.toToken(): GrantPolicy.GrantToken = GrantPolicy.Gra
     nonce = nonce,
     issuedAtEpochMs = issuedAtEpochMs,
     expiryEpochMs = expiryEpochMs,
-)
-
-private fun GrantPolicy.GrantToken.toData(): SessionGrantData = SessionGrantData(
-    callerPackage = "",
-    callerSignerSha256 = "",
-    capability = "",
-    sessionId = sessionId,
-    nonce = nonce,
-    issuedAtEpochMs = issuedAtEpochMs,
-    expiryEpochMs = expiryEpochMs,
-    hostSignature = "",
 )
 
 private fun ExecRequest.toData(): ExecCommandData = ExecCommandData(

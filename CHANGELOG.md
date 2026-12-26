@@ -3,6 +3,34 @@
 本文件遵循「一版一条」纪律：每个发布版本一个 `## v*` 条目；发布时由
 插件 CI 校验当前版本必须有对应条目。
 
+## v0.5.0（2026-12-26）
+
+**Material 3 界面重做 + 项目自动识别 + 构建环境自动安装 + Material 3 工程模板输出；修复消费方会话令牌被拒的缺陷。**
+
+- **修复（会话调用全部被拒）**：`LinuxBrokerAdapter` 此前把主壳签发的 grant 压成「sessionId + nonce + 时间」，
+  每次会话调用再用空串重建 `callerPackage / callerSignerSha256 / capability / hostSignature` —— Linux 插件按契约
+  校验（包名非空、签名摘要 64 位 hex）必然失败，`exec / writeFile / readFile / close` 一律 `E_GRANT_INVALID`，
+  构建从未真正跑通。现在原样透传主壳签发的完整 grant，刷新时同步替换。
+- **项目自动识别**（`:precheck` 新增 `ProjectDetector`）：读取目录清单与关键清单文件
+  （settings / 模块构建脚本 / AndroidManifest / package.json / pubspec.yaml），识别 Android 单模块 / 多模块、
+  Java / Kotlin、网页、Python、Flutter、React Native、Node 工程，给出应用名、包名、语言、是否 Compose、
+  推荐构建路径与所需的 Alpine 软件包。「项目」页与构建配置页展示识别结果。
+- **构建环境自动安装**（`:runtime-client` 新增 `ToolchainCatalog` / `ToolchainStatus`，`BuildPlans.provisioningStages`）：
+  Gradle 路径在构建前依次 `apk add openjdk17-jdk gradle unzip zip curl` → 下载 Android SDK 命令行工具 →
+  接受许可并安装 `platforms;android-34` → 检查 ARM64 版 aapt2（工作区 `toolchain/bin/aapt2` 存在时写入
+  `android.aapt2FromMavenOverride`）。「工具链」页逐项显示组件状态并支持一键安装 / 安装 Android SDK。
+  软件包名与 Alpine 3.22 aarch64 官方索引逐项核对。
+- **Material 3 工程模板**（新模块 `:templates`）：`M3 空应用 / M3 列表应用 / M3 WebView 应用` 三份
+  Jetpack Compose + Material 3 工程（动态取色、深色模式、导航栏、卡片），工具链版本与组织各仓库同源。
+  「项目」页可按应用名 + 包名生成工程：直接进入构建，或仅导出工程 zip 供 Android Studio 继续。
+  CI 新增 `m3-template-smoke` 作业：模板落盘后各真实执行一次 `assembleDebug`。
+- **界面（官方 Material 3 组件）**：底部 / 侧边导航改为「概览 / 项目 / 构建 / 工具链 / 日志」五个目的地，
+  设置移入顶栏按钮打开的底部弹层（`ModalBottomSheet`）；识别结果卡、工具链组件卡（`Card` + 状态标签）、
+  构建选项新增「自动安装构建环境」开关。
+
+> 说明：标准 Gradle（Android）构建在手机上仍需要 ARM64 版 aapt2（官方 Maven 只提供 x86_64），
+> 构建器会检测并给出放置路径的指引；真机端到端构建未在本仓 CI 覆盖，CI 覆盖编译、JVM 单测与模板的真实构建。
+
 ## v0.4.1
 
 **PTY 契约 v2 副本同步（无行为变更）；声明 `TASK_STEP` 扩展点（Abyss Substratum M0）。**

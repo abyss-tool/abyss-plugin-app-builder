@@ -1,11 +1,11 @@
 {
   "id": "abyss-plugin-app-builder",
   "name": "应用构建器",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "minHost": 2,
   "minApp": "0.10.0",
   "category": "dev",
-  "summary": "手机端 APK 构建：静态预检 + Anpyra / aapt2 固定壳 / 标准 Gradle 三路径，依赖 Linux 插件提供的运行环境。",
+  "summary": "手机端 APK 构建：项目自动识别 + 构建环境自动安装 + Anpyra / aapt2 固定壳 / 标准 Gradle 三路径；内置 Material 3 工程模板（输出即 M3 应用），依赖 Linux 插件提供的运行环境。",
   "icon": "🏗",
   "permissions": [
     "FOREGROUND_SERVICE",

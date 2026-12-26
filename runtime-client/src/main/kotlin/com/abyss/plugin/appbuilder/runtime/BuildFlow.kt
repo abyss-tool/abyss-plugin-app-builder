@@ -29,6 +29,11 @@ data class BuildOptions(
     /** JVM 堆上限（MB）—— 仅路径三生效，与预检文案的 2048m 上限一致。 */
     val heapMb: Int = DEFAULT_HEAP_MB,
     val verboseLogs: Boolean = false,
+    /**
+     * 构建前自动安装构建环境（Alpine 软件包 / Android SDK 命令行工具 / aapt2 覆盖）。
+     * 缺省 false 以保持既有编排与单测不变；界面默认开启。
+     */
+    val autoInstallToolchain: Boolean = false,
 ) {
     companion object {
         const val MIN_HEAP_MB = 512
@@ -66,6 +71,90 @@ object BuildPlans {
     const val FIXED_ARTIFACT = "build/app-unsigned.apk"
     /** 路径三的产物定位阶段（输出目录随模块 / 构建类型变化，靠查找定位）。 */
     const val STAGE_LOCATE = "locate"
+
+    /** Android SDK 安装目录（工作区内；`ANDROID_HOME` 指向容器内的同名路径）。 */
+    const val ANDROID_SDK_DIR = "android-sdk"
+    const val ANDROID_SDK_GUEST = "/workspace/$ANDROID_SDK_DIR"
+
+    /** Android SDK 命令行工具（Google 官方地址；纯 Java，可在 ARM64 上运行）。 */
+    const val CMDLINE_TOOLS_URL = "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+
+    /** ARM64 版 aapt2 的约定位置（用户经文件面板导入到工具链目录）。 */
+    const val AAPT2_OVERRIDE = "/workspace/toolchain/bin/aapt2"
+
+    /** 平台包与构建工具（AGP 需要更高版本时会凭已接受的许可自动补装）。 */
+    const val SDK_PACKAGES = "platforms;android-34"
+
+    /**
+     * 构建环境安装阶段（[BuildOptions.autoInstallToolchain] 为真时置于构建阶段之前）。
+     *
+     * 三段固定脚本（常量、无任何用户输入拼入）：
+     *  - `env-packages`：apk 安装 JDK / Gradle / 解压下载工具（或 Python）；
+     *  - `env-sdk`：下载 Android SDK 命令行工具并解压到约定目录；
+     *  - `env-sdk-platform`：接受 SDK 许可并安装平台包；
+     *  - `env-aapt2`：工作区里存在 ARM64 版 aapt2 时写入 Gradle 覆盖属性（不存在则跳过，
+     *    由随后的工具链检查给出人话指引）。
+     */
+    fun provisioningStages(path: BuildPath, options: BuildOptions): List<BuildStage> {
+        if (!options.autoInstallToolchain) return emptyList()
+        return when (path) {
+            BuildPath.GRADLE -> listOf(
+                BuildStage(
+                    id = "env-packages",
+                    title = "安装构建环境",
+                    detail = "JDK 17 · Gradle · 解压与下载工具（apk）",
+                    argv = listOf("apk", "add", "--no-progress") + ToolchainCatalog.forPath(path).flatMap { it.packages },
+                ),
+                BuildStage(
+                    id = "env-sdk",
+                    title = "安装 Android SDK 命令行工具",
+                    detail = "从 Google 官方地址下载并解压",
+                    argv = listOf(
+                        "sh", "-c",
+                        "set -e; mkdir -p $ANDROID_SDK_DIR/cmdline-tools; " +
+                            "curl -fsSL -o $ANDROID_SDK_DIR/cmdline-tools.zip $CMDLINE_TOOLS_URL; " +
+                            "unzip -q -o $ANDROID_SDK_DIR/cmdline-tools.zip -d $ANDROID_SDK_DIR/cmdline-tools-tmp; " +
+                            "mv $ANDROID_SDK_DIR/cmdline-tools-tmp/cmdline-tools $ANDROID_SDK_DIR/cmdline-tools/latest; " +
+                            "rm -rf $ANDROID_SDK_DIR/cmdline-tools-tmp $ANDROID_SDK_DIR/cmdline-tools.zip",
+                    ),
+                    timeoutSec = 900,
+                ),
+                BuildStage(
+                    id = "env-sdk-platform",
+                    title = "安装 Android 平台包",
+                    detail = "接受 SDK 许可并安装 platforms;android-34",
+                    argv = listOf(
+                        "sh", "-c",
+                        "set -e; export JAVA_HOME=/usr/lib/jvm/java-17-openjdk; " +
+                            "yes 2>/dev/null | $ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_DIR --licenses >/dev/null 2>&1 || true; " +
+                            "$ANDROID_SDK_DIR/cmdline-tools/latest/bin/sdkmanager --sdk_root=$ANDROID_SDK_DIR \"$SDK_PACKAGES\"",
+                    ),
+                    timeoutSec = 1800,
+                ),
+                BuildStage(
+                    id = "env-aapt2",
+                    title = "检查 ARM64 版 aapt2",
+                    detail = "存在则配置 Gradle 使用它",
+                    argv = listOf(
+                        "sh", "-c",
+                        "if [ -x $AAPT2_OVERRIDE ]; then mkdir -p /root/.gradle && " +
+                            "printf 'android.aapt2FromMavenOverride=$AAPT2_OVERRIDE\\n' > /root/.gradle/gradle.properties; " +
+                            "echo configured; else echo missing; fi",
+                    ),
+                    timeoutSec = 60,
+                ),
+            )
+            BuildPath.ANPYRA -> listOf(
+                BuildStage(
+                    id = "env-packages",
+                    title = "安装构建环境",
+                    detail = "Python 3 与 pip（apk）",
+                    argv = listOf("apk", "add", "--no-progress") + ToolchainCatalog.forPath(path).flatMap { it.packages },
+                ),
+            )
+            BuildPath.AAPT2_SHELL -> emptyList()
+        }
+    }
 
     fun stagesFor(path: BuildPath, options: BuildOptions): List<BuildStage> {
         val importStage = BuildStage(
@@ -130,8 +219,12 @@ object BuildPlans {
                         detail = "执行 ${options.variant.gradleTask}（依赖按需下载）",
                         argv = listOf("gradle", "--no-daemon", "--console=plain") + verbose +
                             listOf(options.variant.gradleTask),
-                        cwd = PROJECT_DIR,
-                        env = mapOf("GRADLE_OPTS" to "-Xmx${options.heapMb}m"),
+                    cwd = PROJECT_DIR,
+                    env = mapOf(
+                        "GRADLE_OPTS" to "-Xmx${options.heapMb}m",
+                        "ANDROID_HOME" to ANDROID_SDK_GUEST,
+                        "ANDROID_SDK_ROOT" to ANDROID_SDK_GUEST,
+                    ),
                     ),
                     BuildStage(
                         id = STAGE_LOCATE,
@@ -221,7 +314,9 @@ sealed interface RuntimeStatus {
 
 enum class BuilderTab(val label: String) {
     OVERVIEW("概览"),
+    PROJECT("项目"),
     BUILD("构建"),
+    TOOLCHAIN("工具链"),
     LOGS("日志"),
     SETTINGS("设置"),
 }

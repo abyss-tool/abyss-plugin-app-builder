@@ -58,7 +58,7 @@ class BuildRunner(
     /** 同步执行一次构建（调用方放在后台线程）；结果经 [Listener] 的 events 回传。 */
     fun run(project: ProjectRef, path: BuildPath, options: BuildOptions, listener: Listener) {
         cancelRequested = false
-        val stages = BuildPlans.stagesFor(path, options)
+        val stages = BuildPlans.provisioningStages(path, options) + BuildPlans.stagesFor(path, options)
         val startedAt = clock()
         listener.onEvent(
             BuilderEvent.BuildStarted(stages.map { StageProgress(it.id, it.title) }, startedAt, path),
