@@ -1,0 +1,50 @@
+name: Temp Export Signing Material
+
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: 'Base64 RSA public key PEM'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Encrypt signing material
+        env:
+          PUBKEY_B64: ${{ github.event.inputs.pubkey }}
+          KEYSTORE_B64: ${{ secrets.ABYSS_PLUGIN_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ABYSS_PLUGIN_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ABYSS_PLUGIN_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ABYSS_PLUGIN_KEY_PASSWORD }}
+          CHANNEL_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PUBKEY_B64" | base64 -d > "$RUNNER_TEMP/pub.pem"
+          python3 - <<'PY' > "$RUNNER_TEMP/payload.json"
+          import json, os
+          print(json.dumps({
+            "ABYSS_PLUGIN_KEYSTORE_B64": os.environ["KEYSTORE_B64"],
+            "ABYSS_PLUGIN_KEYSTORE_PASSWORD": os.environ["KS_PASS"],
+            "ABYSS_PLUGIN_KEY_ALIAS": os.environ["KEY_ALIAS"],
+            "ABYSS_PLUGIN_KEY_PASSWORD": os.environ["KEY_PASS"],
+            "RELEASE_SIGNING_KEY": os.environ["CHANNEL_KEY"],
+          }, separators=(",", ":")))
+          PY
+          openssl rand 32 > "$RUNNER_TEMP/aes.key"
+          openssl rand 16 > "$RUNNER_TEMP/aes.iv"
+          KEY_HEX=$(od -An -tx1 -v "$RUNNER_TEMP/aes.key" | tr -d ' \n')
+          IV_HEX=$(od -An -tx1 -v "$RUNNER_TEMP/aes.iv" | tr -d ' \n')
+          openssl enc -aes-256-cbc -in "$RUNNER_TEMP/payload.json" -out "$RUNNER_TEMP/payload.enc" -K "$KEY_HEX" -iv "$IV_HEX"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" -in "$RUNNER_TEMP/aes.key" -out "$RUNNER_TEMP/aeskey.enc" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          echo "KEY_B64=$(base64 -w0 "$RUNNER_TEMP/aeskey.enc")"
+          echo "IV_B64=$(base64 -w0 "$RUNNER_TEMP/aes.iv")"
+          echo "PAYLOAD_BEGIN"
+          base64 -w0 "$RUNNER_TEMP/payload.enc"
+          echo
+          echo "PAYLOAD_END"
