@@ -6,7 +6,16 @@ name: Plugin Release
 # 宿主 downloadApk() 即刻可装。
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: '跨仓签名构建：目标插件仓（abyss-tool/abyss-plugin-*）；留空 = 发布本仓'
+        required: false
+        default: ''
+      ref:
+        description: '跨仓签名构建：目标仓分支或 tag（默认 main）'
+        required: false
+        default: 'main'
 
 concurrency:
   group: plugin-release
@@ -18,6 +27,8 @@ permissions:
 jobs:
   release:
     name: Build & Publish APK
+    # 指定了跨仓目标时只跑 release-external（本仓不发布）。
+    if: github.event.inputs.repo == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -100,3 +111,102 @@ jobs:
               --notes "- ${{ steps.meta.outputs.pid }} $TAG 签名 APK(指纹 \`${FINGERPRINT:0:16}…\`)。安装走系统安装器;宿主插件中心可直装。"
           fi
           echo "✓ 发布完成:$ASSET"
+
+  # ── 跨仓签名构建（手动触发 · 仅交付 artifact）──────────────────────────
+  # 新插件仓首次落地时尚无自己的插件签名 keystore（secrets 无法经 API 复制），
+  # 而插件中心只为带签名 APK 的 Release 回填 apk 字段。本任务用本仓的插件签名
+  # 材料为目标仓构建签名 Release 包并自验签名，只作为 artifact 交付、不创建
+  # Release；取回人核对指纹后到目标仓发布。长期方案：目标仓配置
+  # ABYSS_PLUGIN_KEYSTORE_* 四个 secret 后走自己的 Plugin Release。
+  release-external:
+    name: Build signed APK for external plugin (artifact)
+    if: github.event.inputs.repo != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Validate target
+        env:
+          TARGET_REPO: ${{ github.event.inputs.repo }}
+          TARGET_REF: ${{ github.event.inputs.ref }}
+        run: |
+          if ! printf '%s' "$TARGET_REPO" | grep -Eq '^abyss-tool/abyss-plugin-[a-z0-9-]+$'; then
+            echo "::error::只允许为 abyss-tool/abyss-plugin-* 仓库构建 → $TARGET_REPO"
+            exit 1
+          fi
+          if ! printf '%s' "$TARGET_REF" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
+            echo "::error::ref 形态非法 → $TARGET_REF"
+            exit 1
+          fi
+
+      - name: Checkout target plugin (read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.inputs.repo }}
+          ref: ${{ github.event.inputs.ref }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.14
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Decode plugin keystore (secrets)
+        env:
+          ABYSS_PLUGIN_KEYSTORE_B64: ${{ secrets.ABYSS_PLUGIN_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$ABYSS_PLUGIN_KEYSTORE_B64" ]; then
+            echo "::error::缺少 ABYSS_PLUGIN_KEYSTORE_B64 —— 跨仓构建必须有签名材料(fail-closed)"
+            exit 1
+          fi
+          KS_DIR="$RUNNER_TEMP/abyss-plugin-signing"
+          mkdir -p "$KS_DIR"
+          printf '%s' "$ABYSS_PLUGIN_KEYSTORE_B64" | base64 -d > "$KS_DIR/plugin-release.p12"
+          echo "ABYSS_PLUGIN_KEYSTORE_FILE=$KS_DIR/plugin-release.p12" >> "$GITHUB_ENV"
+          echo "ABYSS_PLUGIN_KEYSTORE_PASSWORD=$ABYSS_PLUGIN_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ABYSS_PLUGIN_KEY_ALIAS=$ABYSS_PLUGIN_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ABYSS_PLUGIN_KEY_PASSWORD=$ABYSS_PLUGIN_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "插件签名材料就绪(PKCS12,不回显机密值)"
+
+      - name: Assemble signed release APK
+        env:
+          ABYSS_PLUGIN_KEYSTORE_PASSWORD: ${{ secrets.ABYSS_PLUGIN_KEYSTORE_PASSWORD }}
+          ABYSS_PLUGIN_KEY_ALIAS: ${{ secrets.ABYSS_PLUGIN_KEY_ALIAS }}
+          ABYSS_PLUGIN_KEY_PASSWORD: ${{ secrets.ABYSS_PLUGIN_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Enforce signature (apksigner) & record fingerprint
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          [ -n "$APKSIGNER" ] || { echo "::error::runner 未找到 apksigner"; exit 1; }
+          if ! "$APKSIGNER" verify "$APK"; then
+            echo "::error::APK 签名校验失败 —— 拒绝交付"; exit 1
+          fi
+          FP=$("$APKSIGNER" verify --print-certs "$APK" | grep -oP 'SHA-256 digest:\s*\K[0-9a-f]+' | head -1 | tr 'a-f' 'A-F')
+          echo "签名指纹: $FP"
+          echo "FINGERPRINT=$FP" >> "$GITHUB_ENV"
+
+      - name: Stage APK artifact
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('plugin.json'))['version'])")
+          PID=$(python3 -c "import json; print(json.load(open('plugin.json'))['id'])")
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          OUT="$RUNNER_TEMP/external-apk"
+          mkdir -p "$OUT"
+          cp "$APK" "$OUT/abyss-plugin-${PID#abyss-plugin-}-v${VERSION}.apk"
+          (cd "$OUT" && sha256sum *.apk > SHA256SUMS)
+          printf 'plugin=%s\nversion=%s\nfingerprint=%s\n' "$PID" "$VERSION" "$FINGERPRINT" > "$OUT/meta.txt"
+          cat "$OUT/meta.txt" "$OUT/SHA256SUMS"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: external-apk
+          path: ${{ runner.temp }}/external-apk/
+          if-no-files-found: error
