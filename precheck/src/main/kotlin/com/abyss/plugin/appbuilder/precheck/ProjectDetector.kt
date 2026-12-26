@@ -171,14 +171,12 @@ object ProjectDetector {
         return result.toList()
     }
 
-    companion object {
-        /** 标准 Gradle（Android）路径所需的 Alpine 软件包。 */
-        val ANDROID_PACKAGES: List<String> = listOf("openjdk17-jdk", "gradle", "unzip", "zip", "curl")
+    /** 标准 Gradle（Android）路径所需的 Alpine 软件包。 */
+    val ANDROID_PACKAGES: List<String> = listOf("openjdk17-jdk", "gradle", "unzip", "zip", "curl")
 
-        /** 纯 JVM 工程所需的 Alpine 软件包。 */
-        val JVM_PACKAGES: List<String> = listOf("openjdk17-jdk", "gradle", "unzip", "curl")
+    /** 纯 JVM 工程所需的 Alpine 软件包。 */
+    val JVM_PACKAGES: List<String> = listOf("openjdk17-jdk", "gradle", "unzip", "curl")
 
-        /** 脚本构建路径所需的 Alpine 软件包。 */
-        val PYTHON_PACKAGES: List<String> = listOf("python3", "py3-pip")
-    }
+    /** 脚本构建路径所需的 Alpine 软件包。 */
+    val PYTHON_PACKAGES: List<String> = listOf("python3", "py3-pip")
 }

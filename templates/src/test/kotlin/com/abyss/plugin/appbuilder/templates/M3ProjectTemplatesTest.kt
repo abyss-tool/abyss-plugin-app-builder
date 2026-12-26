@@ -67,7 +67,7 @@ class M3ProjectTemplatesTest {
     @Test
     fun `按环境变量导出模板供 CI 真实构建`() {
         val target = System.getenv("M3_TEMPLATE_EXPORT") ?: return
-        M3ProjectTemplates.entries.forEach { template ->
+        M3Template.entries.forEach { template ->
             val dir = File(target, template.id)
             M3ProjectTemplates.files(template, "M3 Smoke", "com.example.smoke").forEach { (path, content) ->
                 val file = File(dir, path)
