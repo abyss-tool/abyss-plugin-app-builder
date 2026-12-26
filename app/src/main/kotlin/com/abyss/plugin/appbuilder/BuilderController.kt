@@ -6,9 +6,17 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
+import com.abyss.plugin.appbuilder.precheck.ProjectDetector
+import com.abyss.plugin.appbuilder.precheck.ProjectInput
+import com.abyss.plugin.appbuilder.precheck.ProjectProfile
 import com.abyss.plugin.appbuilder.precheck.ProjectShape
 import com.abyss.plugin.appbuilder.runtime.BuildPath
+import com.abyss.plugin.appbuilder.runtime.BuildPlans
 import com.abyss.plugin.appbuilder.runtime.BuildRunner
+import com.abyss.plugin.appbuilder.runtime.BuildStage
+import com.abyss.plugin.appbuilder.runtime.GrantPolicy
+import com.abyss.plugin.appbuilder.runtime.OutputSink
+import com.abyss.plugin.appbuilder.runtime.ExecRequest
 import com.abyss.plugin.appbuilder.runtime.BuilderEvent
 import com.abyss.plugin.appbuilder.runtime.BuilderReducer
 import com.abyss.plugin.appbuilder.runtime.BuilderSettings
@@ -19,9 +27,15 @@ import com.abyss.plugin.appbuilder.runtime.LogBuffer
 import com.abyss.plugin.appbuilder.runtime.PathVerdict
 import com.abyss.plugin.appbuilder.runtime.ProjectArchiveSource
 import com.abyss.plugin.appbuilder.runtime.ProjectRef
+import com.abyss.plugin.appbuilder.runtime.RuntimeBinding
 import com.abyss.plugin.appbuilder.runtime.RuntimeFault
 import com.abyss.plugin.appbuilder.runtime.RuntimeGate
 import com.abyss.plugin.appbuilder.runtime.RuntimeStatus
+import com.abyss.plugin.appbuilder.runtime.SessionPort
+import com.abyss.plugin.appbuilder.runtime.ToolchainCatalog
+import com.abyss.plugin.appbuilder.runtime.ToolchainStatus
+import com.abyss.plugin.appbuilder.templates.M3ProjectTemplates
+import com.abyss.plugin.appbuilder.templates.M3Template
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,6 +68,8 @@ object BuilderController {
     private const val KEY_LOG_CAPACITY = "log_capacity"
     private const val LOG_PUBLISH_INTERVAL_MS = 150L
     private const val APK_MIME = "application/vnd.android.package-archive"
+    private const val TOOLCHAIN_CHECK_TIMEOUT_SEC = 60
+    private const val TOOLCHAIN_INSTALL_TIMEOUT_SEC = 1800
 
     private val main = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
@@ -77,6 +93,27 @@ object BuilderController {
     @Volatile
     var hostProbe: HostProbe = HostProbe()
         private set
+
+    /** 最近一次项目自动识别结果（「项目」页与构建配置页展示）。 */
+    @Volatile
+    var profile: ProjectProfile? = null
+        private set
+
+    /** 最近一次构建环境检查结果（「工具链」页展示）。 */
+    @Volatile
+    var toolchain: ToolchainStatus? = null
+        private set
+
+    @Volatile
+    var toolchainBusy: Boolean = false
+        private set
+
+    /** 由模板生成的虚拟项目（treeUri 形如 m3://<模板 id>/<包名>）。 */
+    val templateProjects = CopyOnWriteArrayList<ProjectRef>()
+
+    /** 「仅导出工程 zip」待写出的模板参数（模板, 应用名, 包名）。 */
+    @Volatile
+    var pendingTemplateExport: Triple<M3Template, String, String>? = null
 
     private var appContext: Context? = null
     private var environment: HostEnvironment? = null
@@ -112,6 +149,8 @@ object BuilderController {
                 env.mediator = BrokerWiring.broker(app)
             }
             val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            // 界面默认开启「构建前自动安装构建环境」；契约层缺省关闭以保持既有编排与单测不变。
+            state = state.copy(options = state.options.copy(autoInstallToolchain = true))
             state = state.copy(
                 settings = BuilderSettings(
                     dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
@@ -269,13 +308,220 @@ object BuilderController {
         dispatch(BuilderEvent.ProjectSelected(project, null))
         dispatch(BuilderEvent.TabSelected(BuilderTab.BUILD))
         executor.execute {
-            val verdict = try {
-                toPathVerdict(ProjectShape.analyze(ProjectArchive.scan(app, treeUri)))
+            var verdict: PathVerdict? = null
+            try {
+                val input = ProjectArchive.scanProfile(app, treeUri)
+                val detected = ProjectDetector.detect(input, project.displayName)
+                profile = detected
+                verdict = toPathVerdict(ProjectShape.analyze(ProjectArchive.featuresOf(input)))
             } catch (error: Exception) {
                 postMessage("项目预检未完成：${RuntimeFault.fromThrowable(error).hint}")
-                null
             }
             dispatch(BuilderEvent.ProjectSelected(project, verdict))
+            refreshToolchain()
+        }
+    }
+
+    /** 用 Material 3 模板生成一个虚拟项目：工程文件在构建时按模板即时打包进工作区。 */
+    fun createFromTemplate(template: M3Template, appName: String, packageName: String) {
+        val name = M3ProjectTemplates.sanitizeAppName(appName)
+        val pkg = M3ProjectTemplates.sanitizePackageName(packageName)
+        if (!M3ProjectTemplates.isPackageNameValid(packageName.trim().lowercase())) {
+            postMessage("包名需形如 com.example.app（至少两段、只含小写字母数字与下划线），已改用 $pkg")
+        }
+        val project = ProjectRef(name, ProjectArchive.templateUri(template, pkg, name))
+        templateProjects += project
+        profile = ProjectProfile(
+            type = com.abyss.plugin.appbuilder.precheck.ProjectType.ANDROID_GRADLE,
+            appName = name,
+            packageName = pkg,
+            applicationId = pkg,
+            languages = setOf("Kotlin"),
+            usesCompose = true,
+            modules = listOf("app"),
+            recommendedPath = ProjectShape.Path.GRADLE,
+            requiredPackages = ProjectDetector.ANDROID_PACKAGES,
+            notes = listOf("Material 3 模板「${template.title}」：标准 Gradle 构建，首次需安装构建环境"),
+        )
+        dispatch(BuilderEvent.ProjectSelected(project, toPathVerdict(ProjectShape.analyze(templateShape()))))
+        dispatch(BuilderEvent.TabSelected(BuilderTab.BUILD))
+        postMessage("已生成「${template.title}」工程，可开始构建或先导出工程压缩包")
+        refreshToolchain()
+    }
+
+    /** 把模板工程打包成 zip 保存到用户选定的位置（纯本地，不需要运行环境）。 */
+    fun exportTemplateZip(template: M3Template, appName: String, packageName: String, uri: Uri): Boolean {
+        val app = appContext ?: return false
+        return try {
+            val bytes = ProjectArchive.templateZip(template, M3ProjectTemplates.sanitizeAppName(appName), M3ProjectTemplates.sanitizePackageName(packageName))
+            app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: return false
+            postMessage("工程压缩包已保存")
+            true
+        } catch (error: Exception) {
+            postMessage("保存失败：${error.message}")
+            false
+        }
+    }
+
+    /** 导出当前项目（模板工程或已选目录）为 zip。 */
+    fun exportProjectZip(uri: Uri): Boolean {
+        val app = appContext ?: return false
+        val project = state.project ?: return false
+        return try {
+            val bytes = ProjectArchive.archiveFor(app, project)
+            app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: return false
+            postMessage("工程压缩包已保存")
+            true
+        } catch (error: Exception) {
+            postMessage("保存失败：${RuntimeFault.fromThrowable(error).hint}")
+            false
+        }
+    }
+
+    private fun templateShape(): ProjectShape.Features = ProjectShape.Features(
+        hasResDir = true,
+        hasBuildGradle = true,
+        hasJavaSources = false,
+        hasKotlinSources = true,
+        hasMultiModule = false,
+        hasAssetsHtml = false,
+        isAnpyraSubset = false,
+    )
+
+    // ── 构建环境（工具链）─────────────────────────────────────────────
+
+    /** 检查当前构建路径所需的工具链组件（短会话，检查完即关闭）。 */
+    fun refreshToolchain() {
+        if (toolchainBusy) return
+        val env = environment ?: return
+        if (env.mediator == null) {
+            postMessage("主壳尚未提供运行时会话中介，无法检查构建环境")
+            return
+        }
+        toolchainBusy = true
+        val path = state.path
+        executor.execute {
+            try {
+                withSession("toolchain-check") { session, grant ->
+                    val checks = ToolchainCatalog.forPath(path).associate { component ->
+                        val output = StringBuilder()
+                        val sink = OutputSink { chunk, _ -> output.append(String(chunk, Charsets.UTF_8)) }
+                        val outcome = session.exec(
+                            ExecRequest(argv = component.checkArgv, timeoutSec = TOOLCHAIN_CHECK_TIMEOUT_SEC, stage = "toolchain"),
+                            grant,
+                            sink,
+                        )
+                        component.id to (outcome.exitCode to output.toString())
+                    }
+                    toolchain = ToolchainCatalog.status(path, checks)
+                }
+            } catch (error: Exception) {
+                postMessage("构建环境检查未完成：${RuntimeFault.fromThrowable(error).hint}")
+            } finally {
+                toolchainBusy = false
+            }
+        }
+    }
+
+    /** 一键安装缺失的 Alpine 软件包（apk add），完成后重新检查。 */
+    fun installToolchain() {
+        if (toolchainBusy) return
+        val status = toolchain
+        val packages = status?.missingPackages.orEmpty()
+        if (packages.isEmpty()) {
+            refreshToolchain()
+            return
+        }
+        toolchainBusy = true
+        val path = state.path
+        executor.execute {
+            try {
+                withSession("toolchain-install") { session, grant ->
+                    val outcome = session.exec(
+                        ExecRequest(argv = listOf("apk", "add", "--no-progress") + packages, timeoutSec = TOOLCHAIN_INSTALL_TIMEOUT_SEC, stage = "toolchain"),
+                        grant,
+                        OutputSink { chunk, isError -> logs.onChunk(chunk, isError, "toolchain", System.currentTimeMillis()) },
+                    )
+                    if (!outcome.succeeded) throw IllegalStateException("apk add 退出码 ${outcome.exitCode}，详见日志")
+                }
+                postMessage("构建环境软件包已安装")
+                refreshToolchain()
+            } catch (error: Exception) {
+                logs.appendSystem("system", "构建环境安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine()}", System.currentTimeMillis())
+                postMessage("构建环境安装失败：${RuntimeFault.fromThrowable(error).hint}")
+            } finally {
+                toolchainBusy = false
+            }
+        }
+    }
+
+    /** 安装 Android SDK（命令行工具 + 平台包）：复用构建编排里的环境安装阶段。 */
+    fun installAndroidSdk() {
+        if (toolchainBusy) return
+        toolchainBusy = true
+        val stages = BuildPlans.provisioningStages(BuildPath.GRADLE, com.abyss.plugin.appbuilder.runtime.BuildOptions(autoInstallToolchain = true))
+            .filter { it.id.startsWith("env-sdk") }
+        executor.execute {
+            try {
+                withSession("toolchain-sdk") { session, grant ->
+                    for (stage in stages) {
+                        runStage(session, grant, stage)
+                    }
+                }
+                postMessage("Android SDK 安装完成")
+                refreshToolchain()
+            } catch (error: Exception) {
+                logs.appendSystem("system", "Android SDK 安装失败：${RuntimeFault.fromThrowable(error).diagnosticLine()}", System.currentTimeMillis())
+                postMessage("Android SDK 安装失败：${RuntimeFault.fromThrowable(error).hint}")
+            } finally {
+                toolchainBusy = false
+            }
+        }
+    }
+
+    private fun runStage(session: SessionPort, grant: GrantPolicy.GrantToken, stage: BuildStage) {
+        logs.appendSystem(stage.id, "开始：${stage.title}", System.currentTimeMillis())
+        val capture = StageCapture()
+        val outcome = session.exec(
+            ExecRequest(argv = stage.argv, cwd = stage.cwd, env = stage.env, timeoutSec = stage.timeoutSec, stage = stage.id),
+            grant,
+            capture,
+        )
+        capture.flush(stage.id)
+        logs.appendSystem(stage.id, "完成：${stage.title}（退出码 ${outcome.exitCode}）", System.currentTimeMillis())
+        if (!outcome.succeeded) throw IllegalStateException("阶段「${stage.title}」退出码 ${outcome.exitCode}，详见日志")
+    }
+
+    /** 阶段输出收集：全部进日志缓冲。 */
+    private class StageCapture : OutputSink {
+        private val text = StringBuilder()
+        override fun onChunk(chunk: ByteArray, isError: Boolean) {
+            text.append(String(chunk, Charsets.UTF_8))
+            if (text.length > 4096) flush("toolchain")
+        }
+        fun flush(stage: String) {
+            if (text.isEmpty()) return
+            BuilderController.logs.onChunk(text.toString().toByteArray(Charsets.UTF_8), false, stage, System.currentTimeMillis())
+            text.setLength(0)
+        }
+    }
+
+    /** 建立短会话执行一段操作，结束后关闭；会话被拒时给出人话提示并返回 false。 */
+    private fun withSession(reason: String, block: (SessionPort, GrantPolicy.GrantToken) -> Unit): Boolean {
+        val env = environment ?: return false
+        return when (val binding = env.openSession()) {
+            is RuntimeBinding.Denied -> {
+                postMessage("无法建立会话：${binding.humanReason}")
+                false
+            }
+            is RuntimeBinding.Authorized -> {
+                try {
+                    block(binding.session, binding.grant)
+                    true
+                } finally {
+                    runCatching { binding.session.close(reason, binding.grant) }
+                }
+            }
         }
     }
 
@@ -325,7 +571,7 @@ object BuilderController {
         val next = BuildRunner(
             broker = env,
             logs = logs,
-            archiveSource = ProjectArchiveSource { ProjectArchive.readArchive(app, Uri.parse(project.treeUri)) },
+            archiveSource = ProjectArchiveSource { ProjectArchive.archiveFor(app, project) },
         )
         runner = next
         executor.execute {
