@@ -83,7 +83,7 @@ internal fun ProjectTab(state: BuilderState, onPickProject: () -> Unit) {
                         Text(project.displayName, style = MaterialTheme.typography.titleMedium)
                         if (profile != null) {
                             InfoRow(label = "类型", value = profile.type.label)
-                            if (profile.packageName != null) InfoRow(label = "包名", value = profile.packageName, monospaceValue = true)
+                            profile.packageName?.let { InfoRow(label = "包名", value = it, monospaceValue = true) }
                             if (profile.languages.isNotEmpty()) InfoRow(label = "语言", value = profile.languages.joinToString(" / "))
                             InfoRow(label = "Compose", value = if (profile.usesCompose) "是" else "否")
                             if (profile.modules.isNotEmpty()) InfoRow(label = "模块", value = profile.modules.joinToString(", "), monospaceValue = true)
