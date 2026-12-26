@@ -6,7 +6,16 @@ name: Sign Patch Channel
 # 需要仓库 secret：RELEASE_SIGNING_KEY（raw Ed25519 seed base64 单行）。
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: '跨仓补签：目标插件仓（abyss-tool/abyss-plugin-*）；留空 = 只处理本仓通道'
+        required: false
+        default: ''
+      ref:
+        description: '跨仓补签：目标仓分支或 tag'
+        required: false
+        default: 'main'
   pull_request:
     branches: [main]
     # PR 内通道变更（升版）时自动补签：签名只能由持有 RELEASE_SIGNING_KEY 的
@@ -22,6 +31,8 @@ permissions:
 jobs:
   sign:
     name: Sign patches/index.json
+    # 指定了跨仓目标时只跑 sign-external（本仓通道保持不动）。
+    if: github.event.inputs.repo == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
