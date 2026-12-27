@@ -133,6 +133,43 @@ jobs:
             echo "::endgroup::"
           done
 
+  # ── 本地流水线固定脚本:在真实的 Alpine busybox 下执行一遍(v0.6.0)──────────
+  # :pipeline 的缓存脚本(指纹 / 存取 / 定位 / 校验 / 导入导出 / 淘汰)运行在
+  # 手机上的 Alpine 运行环境里;这里下载同版本的 busybox-static(x86_64)执行
+  # 同一份脚本正文,确保 find -path / xargs -0 -r / case 模式等写法在该实现下成立。
+  # 常规 `gradle test` 也会用 ubuntu 自带的 sh 跑一遍;本作业是 fidelity 校验。
+  pipeline-scripts:
+    name: Pipeline helper scripts (Alpine busybox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.14（与主壳整组对齐）
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Fetch Alpine 3.22 busybox-static
+        run: |
+          dir="https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/"
+          apk="$(curl -fsSL "$dir" | grep -o 'busybox-static-[0-9][^"]*-r[0-9]*\.apk' | sort -uV | tail -1)"
+          echo "apk: $apk"
+          curl -fsSL -o /tmp/busybox-static.apk "$dir$apk"
+          mkdir -p /tmp/busybox && tar -xzf /tmp/busybox-static.apk -C /tmp/busybox
+          chmod +x /tmp/busybox/bin/busybox.static
+          echo "PIPELINE_SCRIPT_BUSYBOX=/tmp/busybox/bin/busybox.static" >> "$GITHUB_ENV"
+
+      - name: Run pipeline tests under busybox
+        run: gradle :pipeline:test --stacktrace
+
   # ── PR 门禁:标题纪律 + diff 红线扫描(与主仓 pr-guard 同构)──────────
   # 只扫 PR 新增行,存量代码零影响。规则:R1 死点击族(历史复发 4+ 次)/
   # R2 渠道 URL 白名单(AGENTS.md 模块纪律 4)/ R3 SDK 整组红线

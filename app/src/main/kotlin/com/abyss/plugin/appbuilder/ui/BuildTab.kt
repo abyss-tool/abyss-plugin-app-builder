@@ -82,23 +82,32 @@ import com.abyss.plugin.appbuilder.runtime.RuntimeFault
 import com.abyss.plugin.appbuilder.runtime.StageProgress
 import com.abyss.plugin.appbuilder.runtime.StageStatus
 
-/** 构建页：「配置」与「进度与结果」两个子页；开始构建后自动切到进度。 */
+/**
+ * 构建页：「配置」（经典三路径）/「流水线」（本地 CI）/「进度与结果」三个子页；开始经典构建后自动切到进度。
+ * 流水线页自带运行与报告视图，不与经典构建的进度页混用。
+ */
 @Composable
-internal fun BuildTab(state: BuilderState, onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
+internal fun BuildTab(
+    state: BuilderState,
+    onPickProject: () -> Unit,
+    onSaveArtifact: (String) -> Unit,
+    onExportPipeline: () -> Unit,
+) {
     var page by remember { mutableIntStateOf(0) }
     val building = state.build != null
     LaunchedEffect(building) {
-        if (building) page = 1
+        if (building) page = 2
     }
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = page) {
             Tab(selected = page == 0, onClick = { page = 0 }, text = { Text("配置") })
-            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("进度与结果") })
+            Tab(selected = page == 1, onClick = { page = 1 }, text = { Text("流水线") })
+            Tab(selected = page == 2, onClick = { page = 2 }, text = { Text("进度与结果") })
         }
-        if (page == 0) {
-            ConfigPage(state, onPickProject)
-        } else {
-            ProgressPage(state, onPickProject, onSaveArtifact)
+        when (page) {
+            0 -> ConfigPage(state, onPickProject)
+            1 -> PipelinePage(state = state, onPickProject = onPickProject, onSaveArtifact = onSaveArtifact, onExportJson = onExportPipeline)
+            else -> ProgressPage(state, onPickProject, onSaveArtifact)
         }
     }
 }

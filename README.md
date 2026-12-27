@@ -5,7 +5,7 @@
 ### 手机端 APK 构建 —— 三条构建路径 · 用户自由选择 · 依赖 Linux 插件运行环境
 
 [![Plugin CI](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml/badge.svg?branch=main)](https://github.com/abyss-tool/abyss-plugin-app-builder/actions/workflows/plugin-ci.yml)
-![Version](https://img.shields.io/badge/version-0.4.1-7EC8FF)
+![Version](https://img.shields.io/badge/version-0.6.0-7EC8FF)
 ![Category](https://img.shields.io/badge/分类-开发与构建-4FD8EB)
 ![Status](https://img.shields.io/badge/状态-框架预览-1A222D)
 
@@ -25,7 +25,7 @@
 | --- | --- |
 | 插件 ID | `abyss-plugin-app-builder` |
 | 分类 | 开发与构建（dev） |
-| 版本 | v0.4.1（经主壳中介接通运行时会话 · 声明 `TASK_STEP` 扩展点） |
+| 版本 | v0.6.0（本地流水线 · 经主壳中介接通运行时会话 · 声明 `TASK_STEP` 扩展点） |
 | 最低宿主 | App v0.10.0 / HOST_API v2 |
 | 依赖 | [abyss-plugin-linux](https://github.com/abyss-tool/abyss-plugin-linux) `linux-runtime-v1 >=0.2.0 <1.0.0`（非可选） |
 | 仓库 | [abyss-tool/abyss-plugin-app-builder](https://github.com/abyss-tool/abyss-plugin-app-builder) |
@@ -66,6 +66,57 @@ Linux 运行环境（abyss-plugin-linux · PRoot 用户态 / QEMU 完整系统�
 
 导入项目后**静态预检只提示、不拦截**：每条路径给出推荐理由与风险提示，最终由用户三选一；构建失败可低成本切换路径再试（不清产物、不重导项目）。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
+## 本地流水线（v0.6.0 · 纯本地 CI，不依赖 GitHub Actions）
+
+经典三路径是一条固定的阶段序列；「流水线」把它升级为**可组合、可缓存、可单步重跑**的本地构建器
+（构建页 →「流水线」子页）。设计目标是在手机上把构建回路缩到最短：**输入没变就跳过、失败就只重跑失败的那一步、
+产物带内容指纹**。
+
+```
+模板 / builder.pipeline.json ──▶ 步骤协议 StepSpec ──▶ DAG 规划（层级 · 稳定拓扑序）
+                                                              │
+      ┌───────────────────────────────────────────────────────┘
+      ▼
+ 回灌缓存 → 逐步：输入指纹 → 命中？放回输出 : 执行（重试 / 超时）→ 存入缓存 → 回取产物 → 导出缓存
+```
+
+- **步骤协议**：每个步骤声明 `argv`（命令数组）/ `cwd` / `env` / `inputs`·`exclude`·`outputs`（工作区相对的路径模式，`*` 跨目录匹配）/
+  `needs`（依赖）/ `cache` / `timeout` / `retries` / `if` / `continueOnError`；执行器只认这份契约。
+- **DAG 规划**：校验重复 id、缺失依赖、成环、非法路径模式；按「声明顺序最前且依赖已完成」给出稳定的执行顺序，并标出层级
+  （同层步骤互不依赖）。运行时会话内 `exec` 是串行的，所以同层步骤仍按顺序执行；层级信息供支持并行的执行器使用。
+- **内容寻址缓存**：缓存键 = sha256(盐 ‖ 步骤定义指纹 ‖ 输入文件内容摘要)，盐里带插件版本与工具链版本。
+  会话关闭会清理工作区，所以缓存在运行结束时打包存进应用私有目录，下次运行先回灌；条目按内容寻址，旧缓存最多未命中，
+  不会给出错误产物。缓存相关的任何失败都只降级为「未命中 + 提示」。
+- **内置模板（开箱即用）**：`Gradle · 调试包`、`Gradle · 发布包`、`Gradle · 构建并检查`（追加单元测试与 Lint）、
+  `aapt2 + 固定壳`、`Anpyra 纯 Python`。模板只组合内置步骤组（`std/import`、`std/gradle-env`、`std/gradle-assemble`、
+  `std/gradle-check`、`std/aapt2`、`std/anpyra`、`std/verify`），命令与经典三路径同源。
+- **模块化工作流**：在项目根目录放一份 `builder.pipeline.json`（schema `abyss-builder-pipeline-v1`）即可被识别：
+  `includes` 引用内置步骤组，`steps` 里同 id 的步骤整体覆盖内置步骤。内置模板可一键导出成同格式文件再修改。示例：
+
+  ```json
+  {
+    "schema": "abyss-builder-pipeline-v1",
+    "id": "my-app",
+    "title": "我的应用",
+    "includes": ["std/import", "std/gradle-env", "std/verify"],
+    "artifact": "project/*build/outputs/apk/debug/*.apk",
+    "steps": [
+      {
+        "id": "assemble", "title": "编译", "argv": ["gradle", "--no-daemon", "--console=plain", "assembleDebug"],
+        "cwd": "project", "needs": ["import"],
+        "inputs": ["project/**"], "exclude": ["project/**/build/**", "project/.gradle/**"],
+        "outputs": ["project/*build/outputs/apk/debug/*.apk"]
+      }
+    ]
+  }
+  ```
+
+- **失败可调试**：报告保留每步的退出码、尝试次数、耗时与人话提示；失败后可「重试（增量）」（成功的步骤命中缓存）或
+  「仅重跑失败步骤」（它依赖的步骤能从缓存放回就放回、否则照常执行），并可复制失败步骤的完整命令到终端排查。
+
+> 流水线文件就是代码：`argv` 会在运行环境里执行，只放你信任的项目；密钥不要写进 `env`。
+> 未实现：监听文件变更自动重建（SAF 目录没有变更通知，且会话只有一条串行命令通道）。
+
 ## 扩展点（Abyss Substratum M0 · v0.4.1 起）
 
 本插件在 `plugin.json` 里把构建流程登记为 4 个 `TASK_STEP` 扩展点（契约 `abyss-extension-v1`，
@@ -99,6 +150,7 @@ Linux 运行环境是否装好对应工具链资产。清单形态由 `tools/ext
 - [ ] v0.4 路径二：内置工具链 aapt2 + 固定壳 DEX（资源 / HTML 打包）
 - [ ] v0.5 路径三：标准 Gradle 构建（ARM64 工具链 + 资源约束）
 - [ ] v0.6 三选一交互层：预检提示 / 推荐标记 / 失败切换 / 底座隔离
+- [x] v0.6 本地流水线：步骤协议 / DAG 规划 / 内容寻址缓存 / 内置模板 / `builder.pipeline.json`
 
 ## 许可
 
