@@ -28,3 +28,4 @@
 - [ ] 首个可用功能切片 + 单元测试
 - [ ] APK 构建流水线（GitHub Actions，固定签名）
 - [ ] 补丁通道首条记录（数据补丁全链路演练）
+- [x] 本地流水线模块 `:pipeline`（v0.6.0）：步骤协议 / DAG 规划 / 内容寻址缓存 / 内置模板 / `builder.pipeline.json`（CI：JVM 单测 + Alpine busybox 脚本实测）

@@ -34,6 +34,22 @@ import com.abyss.plugin.appbuilder.runtime.RuntimeStatus
 import com.abyss.plugin.appbuilder.runtime.SessionPort
 import com.abyss.plugin.appbuilder.runtime.ToolchainCatalog
 import com.abyss.plugin.appbuilder.runtime.ToolchainStatus
+import com.abyss.plugin.appbuilder.pipeline.CacheKeys
+import com.abyss.plugin.appbuilder.pipeline.PipelineEvent
+import com.abyss.plugin.appbuilder.pipeline.PipelineJson
+import com.abyss.plugin.appbuilder.pipeline.PipelineLibrary
+import com.abyss.plugin.appbuilder.pipeline.PipelineOutcome
+import com.abyss.plugin.appbuilder.pipeline.PipelineReport
+import com.abyss.plugin.appbuilder.pipeline.PipelineRunner
+import com.abyss.plugin.appbuilder.pipeline.PipelineSpec
+import com.abyss.plugin.appbuilder.pipeline.PipelineTemplate
+import com.abyss.plugin.appbuilder.pipeline.PipelineUiEvent
+import com.abyss.plugin.appbuilder.pipeline.PipelineUiReducer
+import com.abyss.plugin.appbuilder.pipeline.PipelineUiState
+import com.abyss.plugin.appbuilder.pipeline.RenderOptions
+import com.abyss.plugin.appbuilder.pipeline.RunMode
+import com.abyss.plugin.appbuilder.pipeline.RunOptions
+import com.abyss.plugin.appbuilder.pipeline.RunTarget
 import com.abyss.plugin.appbuilder.templates.M3ProjectTemplates
 import com.abyss.plugin.appbuilder.templates.M3Template
 import java.io.File
@@ -121,6 +137,19 @@ object BuilderController {
     @Volatile
     private var runner: BuildRunner? = null
 
+    /** 「流水线」页状态（本地流水线；与经典构建状态并列，共享同一后台执行器与会话约束）。 */
+    @Volatile
+    var pipeline: PipelineUiState = PipelineUiState()
+        private set
+
+    private val pipelineListeners = CopyOnWriteArrayList<(PipelineUiState) -> Unit>()
+
+    @Volatile
+    private var pipelineRunner: PipelineRunner? = null
+
+    @Volatile
+    private var pendingPipelineArtifact: Pair<String, ByteArray>? = null
+
     @Volatile
     private var logPublishScheduled = false
 
@@ -136,6 +165,28 @@ object BuilderController {
             pendingArtifact = fileName to bytes
         }
     }
+
+    private val pipelineListener = object : PipelineRunner.Listener {
+        override fun onEvent(event: PipelineEvent) {
+            val uiEvent: PipelineUiEvent = when (event) {
+                is PipelineEvent.Started -> PipelineUiEvent.Started(pipelineTitle(), event.steps, event.startedAtEpochMs, event.mode, event.target)
+                is PipelineEvent.StepStarted -> PipelineUiEvent.StepStarted(event.stepId, event.attempt, event.cacheKey)
+                is PipelineEvent.StepCached -> PipelineUiEvent.StepCached(event.stepId, event.cacheKey)
+                is PipelineEvent.StepSkipped -> PipelineUiEvent.StepSkipped(event.stepId, event.reason)
+                is PipelineEvent.StepFinished -> PipelineUiEvent.StepFinished(event.stepId, event.exitCode, event.durationMs, event.truncated, event.attempt, event.cacheKey)
+                is PipelineEvent.StepFailed -> PipelineUiEvent.StepFailed(event.stepId, event.fault, event.attempt, event.durationMs, event.tolerated)
+                is PipelineEvent.StepRetrying -> PipelineUiEvent.StepRetrying(event.stepId, event.attempt)
+                is PipelineEvent.Finished -> PipelineUiEvent.Finished(event.report)
+            }
+            dispatchPipeline(uiEvent)
+        }
+
+        override fun onArtifact(fileName: String, bytes: ByteArray) {
+            pendingPipelineArtifact = fileName to bytes
+        }
+    }
+
+    private fun pipelineTitle(): String = pipeline.template()?.title ?: pipeline.custom?.title ?: "流水线"
 
     /** 首次调用时恢复设置并检测运行环境；重复调用只重新检测。 */
     fun init(context: Context) {
@@ -314,6 +365,7 @@ object BuilderController {
                 val detected = ProjectDetector.detect(input, project.displayName)
                 profile = detected
                 verdict = toPathVerdict(ProjectShape.analyze(ProjectArchive.featuresOf(input)))
+                dispatchPipeline(loadCustomPipeline(input.contents[PipelineJson.FILE_NAME]))
             } catch (error: Exception) {
                 postMessage("项目预检未完成：${RuntimeFault.fromThrowable(error).hint}")
             }
@@ -527,6 +579,7 @@ object BuilderController {
 
     fun clearProject() {
         dispatch(BuilderEvent.ProjectSelected(null, null))
+        dispatchPipeline(PipelineUiEvent.CustomLoaded(null, null))
     }
 
     private fun toPathVerdict(shape: ProjectShape.Verdict): PathVerdict = PathVerdict(
@@ -546,6 +599,7 @@ object BuilderController {
     /** 不能开始构建的原因；可以开始时返回空。 */
     fun startBlockedReason(current: BuilderState = state): String? = when {
         current.build != null -> "构建进行中，请等待结束或先取消"
+        pipeline.running -> "流水线运行中，请等待结束或先取消"
         current.project == null -> "请先选择项目目录"
         current.runtime !is RuntimeStatus.Ready -> "运行环境就绪后才能开始构建"
         else -> null
@@ -601,6 +655,233 @@ object BuilderController {
     fun dismissResult() {
         dispatch(BuilderEvent.ResultCleared)
     }
+
+    // ── 本地流水线 ───────────────────────────────────────────────────
+
+    fun subscribePipeline(listener: (PipelineUiState) -> Unit) {
+        pipelineListeners += listener
+    }
+
+    fun unsubscribePipeline(listener: (PipelineUiState) -> Unit) {
+        pipelineListeners -= listener
+    }
+
+    /** 任意线程可调；归约与监听回调固定在主线程执行。 */
+    fun dispatchPipeline(event: PipelineUiEvent) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            applyPipeline(event)
+        } else {
+            main.post { applyPipeline(event) }
+        }
+    }
+
+    private fun applyPipeline(event: PipelineUiEvent) {
+        pipeline = PipelineUiReducer.reduce(pipeline, event)
+        pipelineListeners.forEach { it(pipeline) }
+        when (event) {
+            is PipelineUiEvent.Finished -> {
+                val report = event.report
+                pendingPipelineArtifact?.let { pending ->
+                    val artifactInfo = report.artifact
+                    if (artifactInfo != null) {
+                        artifact = ArtifactBytes(
+                            fileName = pending.first,
+                            bytes = pending.second,
+                            sha256 = artifactInfo.sha256,
+                            sizeBytes = artifactInfo.sizeBytes,
+                            builtAtEpochMs = System.currentTimeMillis(),
+                        )
+                    }
+                    pendingPipelineArtifact = null
+                }
+                publishLogs()
+                postMessage(
+                    when (report.outcome) {
+                        PipelineOutcome.SUCCEEDED -> "流水线完成：${report.summary()}"
+                        PipelineOutcome.FAILED -> "流水线失败：${report.summary()}"
+                        PipelineOutcome.CANCELLED -> "流水线已取消"
+                    },
+                )
+                if (report.outcome == PipelineOutcome.FAILED && state.settings.jumpToLogsOnFailure) {
+                    apply(BuilderEvent.TabSelected(BuilderTab.LOGS))
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    /** 解析项目根目录的 `builder.pipeline.json`：没有文件时返回「无自定义流水线」，有文件但不合法时带回错误。 */
+    fun loadCustomPipeline(text: String?): PipelineUiEvent.CustomLoaded {
+        if (text.isNullOrBlank()) return PipelineUiEvent.CustomLoaded(null, null)
+        val decoded = PipelineJson.decode(text)
+        return if (decoded.ok) {
+            PipelineUiEvent.CustomLoaded(decoded.pipeline, null)
+        } else {
+            PipelineUiEvent.CustomLoaded(null, decoded.errors.joinToString("；"))
+        }
+    }
+
+    /** 不能发起流水线运行的原因；可以运行时返回空。 */
+    fun pipelineBlockedReason(current: BuilderState = state): String? = when {
+        pipeline.running -> "流水线运行中，请等待结束或先取消"
+        current.build != null -> "经典构建进行中，请等待结束或先取消"
+        current.project == null -> "请先选择项目目录"
+        current.runtime !is RuntimeStatus.Ready -> "运行环境就绪后才能运行流水线"
+        pipeline.templateId == PipelineUiState.CUSTOM_ID && pipeline.custom == null -> "项目里没有可用的 builder.pipeline.json"
+        else -> null
+    }
+
+    /** 当前选择的流水线（模板或项目内定义）按当前构建选项展开后的定义。 */
+    fun currentPipelineSpec(options: RenderOptions = renderOptions()): PipelineSpec? {
+        val template = pipeline.template()
+        val base = template?.let { PipelineLibrary.template(it, options) } ?: pipeline.custom ?: return null
+        return PipelineLibrary.resolve(base, options)
+    }
+
+    private fun renderOptions(): RenderOptions = RenderOptions(
+        variant = state.options.variant,
+        heapMb = state.options.heapMb,
+        verboseLogs = state.options.verboseLogs,
+        autoInstallToolchain = state.options.autoInstallToolchain,
+    )
+
+    /** 缓存键的盐：插件版本 + 最近一次检查到的工具链版本（任一变化都让旧缓存自然失效）。 */
+    private fun cacheSalt(): String = buildString {
+        append("app-builder/").append(PluginContract.HOST_API_VERSION).append('/').append(runCatching {
+            appContext?.packageManager?.getPackageInfo(appContext?.packageName ?: "", 0)?.versionName
+        }.getOrNull().orEmpty())
+        toolchain?.components?.forEach { append('|').append(it.component.id).append('=').append(it.version) }
+    }
+
+    /** 发起流水线运行（后台线程执行；结果只经编排器的报告回传）。 */
+    fun startPipeline(mode: RunMode? = null, target: RunTarget = RunTarget.ALL) {
+        val current = state
+        val project = current.project
+        val app = appContext
+        val env = environment
+        if (project == null || app == null || env == null) return
+        val blocked = pipelineBlockedReason(current)
+        if (blocked != null) {
+            postMessage(blocked)
+            return
+        }
+        if (target is RunTarget.ONLY && target.stepIds.isEmpty()) {
+            postMessage("没有可重跑的步骤")
+            return
+        }
+        val spec = try {
+            currentPipelineSpec()
+        } catch (error: IllegalArgumentException) {
+            postMessage("流水线定义不合法：${error.message}")
+            return
+        } ?: run {
+            postMessage("流水线定义不合法：没有可用的步骤")
+            return
+        }
+        logs.clear()
+        pendingNewErrors.set(0L)
+        pendingPipelineArtifact = null
+        val options = RunOptions(
+            mode = mode ?: if (pipeline.incremental) RunMode.INCREMENTAL else RunMode.FULL,
+            target = target,
+            cacheSalt = cacheSalt(),
+        )
+        val next = PipelineRunner(
+            broker = env,
+            logs = logs,
+            archiveSource = ProjectArchiveSource { ProjectArchive.archiveFor(app, project) },
+            cacheSource = fileCacheSource(app),
+        )
+        pipelineRunner = next
+        executor.execute {
+            try {
+                next.run(project, spec, options, pipelineListener)
+            } catch (error: Exception) {
+                // 编排器内部已逐步上报；这里是监听回调等外围异常的兜底，同样如实上报。
+                dispatchPipeline(
+                    PipelineUiEvent.Finished(
+                        PipelineReport(
+                            pipelineId = spec.id, pipelineTitle = spec.title, mode = options.mode,
+                            target = PipelineRunner.describeTarget(options.target), startedAtEpochMs = System.currentTimeMillis(),
+                            durationMs = 0, outcome = PipelineOutcome.FAILED,
+                            steps = emptyList(), cacheHits = 0, cacheMisses = 0, cacheStores = 0, warnings = emptyList(),
+                            artifact = null, failedStepId = null,
+                            fault = RuntimeFault.fromThrowable(error),
+                        ),
+                    ),
+                )
+            } finally {
+                pipelineRunner = null
+            }
+        }
+    }
+
+    /** 失败后的两种重跑：增量重试（成功的步骤命中缓存）/ 只重跑失败的步骤。 */
+    fun retryPipeline() {
+        dispatchPipeline(PipelineUiEvent.ReportCleared)
+        startPipeline()
+    }
+
+    fun rerunFailedStep() {
+        val failed = pipeline.report?.failedStepId ?: return
+        dispatchPipeline(PipelineUiEvent.ReportCleared)
+        startPipeline(target = RunTarget.ONLY(setOf(failed)))
+    }
+
+    fun dismissPipelineReport() {
+        dispatchPipeline(PipelineUiEvent.ReportCleared)
+    }
+
+    fun cancelPipeline() {
+        pipelineRunner?.cancel()
+        dispatchPipeline(PipelineUiEvent.CancelRequested)
+    }
+
+    /** 把当前流水线导出为 `builder.pipeline.json`（放进工程后可继续修改）。 */
+    fun exportPipelineJson(uri: Uri): Boolean {
+        val app = appContext ?: return false
+        return try {
+            val base = pipeline.template()?.let { PipelineLibrary.templateBase(it) } ?: pipeline.custom
+                ?: PipelineLibrary.templateBase(PipelineTemplate.GRADLE_DEBUG)
+            val text = PipelineJson.encode(base)
+            app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) } ?: return false
+            postMessage("流水线定义已保存为 ${PipelineJson.FILE_NAME}")
+            true
+        } catch (error: Exception) {
+            postMessage("保存失败：${error.message}")
+            false
+        }
+    }
+
+    /** 缓存落在应用私有目录（每个项目一份；文件名取项目 Uri 的摘要）。 */
+    private fun fileCacheSource(app: Context): PipelineRunner.CacheSource = object : PipelineRunner.CacheSource {
+        private fun file(project: ProjectRef): File =
+            File(File(app.filesDir, "pipeline-cache"), CacheKeys.sha256Hex(project.treeUri).take(32) + ".tgz")
+
+        override fun readCache(project: ProjectRef): ByteArray? = file(project).takeIf { it.isFile }?.readBytes()
+
+        override fun writeCache(project: ProjectRef, bytes: ByteArray) {
+            file(project).apply {
+                parentFile?.mkdirs()
+                writeBytes(bytes)
+            }
+        }
+    }
+
+    /** 最近一次报告里失败步骤的命令（argv + cwd + env），用于复制到终端排查。 */
+    fun failedStepCommand(): String? {
+        val report = pipeline.report ?: return null
+        val failed = report.failedStepId ?: return null
+        val step = currentPipelineSpec()?.steps?.firstOrNull { it.id == failed } ?: return null
+        return buildString {
+            append("(cd ").append(step.cwd.ifBlank { "." }).append(" && ")
+            step.env.toSortedMap().forEach { (key, value) -> append(key).append("='").append(value.replace("'", "'\\''")).append("' ") }
+            step.argv.forEach { append(shellQuote(it)).append(' ') }
+            append(")")
+        }.trimEnd()
+    }
+
+    private fun shellQuote(text: String): String = "'" + text.replace("'", "'\\''") + "'"
 
     // ── 日志与产物 ───────────────────────────────────────────────────
 

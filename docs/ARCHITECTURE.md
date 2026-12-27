@@ -124,3 +124,54 @@ path-traversal / signature —— 任一失败保留原始产物与日志，不�
 > 工程脚手架（Gradle 模块 / HOST_API v2 契约接入 / APK 流水线）随
 > v0.2 起逐步落地：`:runtime-client`（AIDL 客户端 + grant 消费 +
 > DeathRecipient）、`:precheck`、`:paths`、`:delivery`（ARC-103 §5）。
+
+## 六、本地流水线（v0.6.0 · 纯本地 CI）
+
+经典三路径是「固定阶段序列」（第二章）；本地流水线把编排升级为**步骤协议 + DAG + 内容寻址缓存**，
+不依赖任何云端 CI。实现全部在纯 JVM 模块 `:pipeline`（只依赖 `:runtime-client` 的 `SessionPort` /
+`ExecRequest` / `RuntimeFault`，不含任何底座实现），App 层只做状态归约与界面。
+
+### 6.1 模块结构
+
+| 文件 | 职责 |
+| --- | --- |
+| `StepSpec.kt` | 步骤协议（argv / cwd / env / inputs·exclude·outputs / needs / cache / timeout / retries / if / continueOnError）与路径模式约束 |
+| `PipelinePlanner.kt` | 结构校验、稳定拓扑序、层级、依赖闭包（供单步重跑与影响分析） |
+| `CacheKeys.kt` | 缓存键：sha256(盐 ‖ 步骤定义指纹 ‖ 输入内容摘要)，清单规范化 |
+| `PipelineScripts.kt` | 会话内固定脚本（指纹 / 存入 / 放回 / 淘汰 / 定位 / 校验 / 缓存导入导出） |
+| `PipelineRunner.kt` | 编排器：回灌缓存 → 逐步「指纹 → 查缓存 → 执行 → 存缓存」→ 回取产物 → 导出缓存；事件与报告 |
+| `PipelineLibrary.kt` | 内置步骤组（`std/*`）、组合规则、内置模板 |
+| `PipelineJson.kt` / `MiniJson.kt` | `builder.pipeline.json` 的严格编解码（自带极简 JSON 解析器，不引第三方依赖） |
+| `PipelineUi.kt` | 「流水线」页状态与归约 |
+
+### 6.2 纪律
+
+- **命令只认 argv 数组**；缓存脚本正文恒定，步骤 id / 缓存键 / 路径模式只经位置参数传入
+  （`sh -c <脚本> builder-pipeline <参数...>`），路径模式另由 `PathPatterns` 做字符白名单（不允许空白与 shell 元字符）。
+- **缓存键只由内容决定**：步骤定义（命令 / 目录 / 环境 / 模式 / 条件）+ 输入文件内容 + 盐（插件版本、工具链版本）。
+  标题、依赖关系、超时、重试次数不影响产物，不参与。条目载荷缺失 / 损坏由放回脚本以退出码报告，编排器改判为未命中并真正执行。
+- **缓存相关的任何失败都只降级**（指纹算不出、放回失败、存入失败、导出失败）为「未命中 + 提示」，不让构建失败，也不把失败显示成成功。
+- **会话契约不变**：一个运行 = 一次会话；`close` 会清理工作区，所以缓存在运行结束时打包（`tar`）经 `readFile` 交给应用私有目录
+  （每个项目一份），下次运行开始时经 `writeFile` 回灌。只回取步骤声明的输出文件，缓存包上限默认 64 MB（超出按条目新旧淘汰）。
+- **失败如实上报**：步骤非零退出 → 失败即停（下游标记「前序步骤未完成」）；`continueOnError` 的失败只记录、流水线继续；
+  取消 = 关闭会话终止当前命令，结果记为已取消。
+
+### 6.3 执行顺序与并行
+
+拓扑序取「声明顺序最前、且依赖都已完成」的步骤，声明顺序本身合法时原样保留。每个步骤带层级
+（无依赖为 0，否则 = 1 + 依赖中的最大层级），同层步骤互不依赖。运行时会话契约规定 `exec` 在会话内串行
+（并发第二个返回 `E_CONCURRENT_LIMIT`），所以编排器按层级逐个执行；层级信息在界面标出，供支持并行的执行器使用。
+
+### 6.4 组合规则
+
+`includes` 引用内置步骤组，`steps` 是本定义的步骤。解析时先展开步骤组，再与 `steps` 合并：id 相同时后出现的定义整体覆盖
+前者；步骤组内部的 `needs` 是软依赖，引用的步骤不存在时直接忽略（例如没有引入 `std/gradle-env` 时 `preflight` 只依赖
+`import`）；用户自己写的 `needs` 必须指向存在的步骤。`std/verify` 的校验对象就是流水线的 `artifact`。
+
+### 6.5 验证
+
+- JVM 单测：`MiniJsonTest`、`PipelineJsonTest`、`PipelinePlannerTest`、`PipelineLibraryTest`、`CacheKeysTest`、
+  `PipelineRunnerTest`（内存工作区模拟固定脚本语义）、`PipelineScriptsTest`（在真实 shell 里执行脚本正文）。
+- CI：`build` 作业跑全部 JVM 单测（`PipelineScriptsTest` 用 ubuntu 的 `sh`）；`pipeline-scripts` 作业下载 Alpine 3.22 的
+  busybox-static 再跑一遍 `:pipeline` 测试，保证脚本写法与手机上运行环境里的实现一致。
+- 未覆盖：真机端到端运行（需要主壳中介与 Linux 插件）。

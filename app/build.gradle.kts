@@ -23,7 +23,7 @@ android {
         val version = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
             .find(manifestJson)?.groupValues?.getOrNull(1) ?: "0.1.0"
         versionName = version
-        versionCode = 4
+        versionCode = 5
     }
 
     signingConfigs {
@@ -80,6 +80,8 @@ dependencies {
     implementation(project(":precheck"))
     // Material 3 工程模板（纯文本生成）
     implementation(project(":templates"))
+    // 本地流水线（DAG 步骤 + 内容缓存 + 内置模板）
+    implementation(project(":pipeline"))
 
     // Material 3 界面（Compose BOM 与主仓同线）。契约仍以镜像副本内置
     //（唯一事实源 = 主仓 plugin-sdk，AIDL 桥工件发布后改经发布工件）。

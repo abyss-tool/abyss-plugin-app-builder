@@ -64,11 +64,11 @@ import com.abyss.plugin.appbuilder.runtime.RuntimeStatus
 private const val RAIL_MIN_WIDTH_DP = 600
 
 /**
- * 应用构建器根界面：顶栏 + 四个页签（窄屏底部导航，宽屏侧边导航）+ 消息条。
+ * 应用构建器根界面：顶栏 + 五个页签（窄屏底部导航，宽屏侧边导航）+ 消息条。
  * 状态来自进程级的 [BuilderController]，界面只负责渲染与派发事件。
  */
 @Composable
-fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
+fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit, onExportPipeline: () -> Unit) {
     val state = remember { mutableStateOf(BuilderController.state) }
     DisposableEffect(Unit) {
         val listener: (BuilderState) -> Unit = { state.value = it }
@@ -190,6 +190,7 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit) {
                             state = current,
                             onPickProject = onPickProject,
                             onSaveArtifact = onSaveArtifact,
+                            onExportPipeline = onExportPipeline,
                         )
                         BuilderTab.TOOLCHAIN -> ToolchainTab(state = current)
                         BuilderTab.LOGS -> LogsTab(state = current)

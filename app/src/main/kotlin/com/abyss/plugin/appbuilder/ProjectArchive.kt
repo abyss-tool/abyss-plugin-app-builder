@@ -210,6 +210,10 @@ object ProjectArchive {
                 context, treeUri, DocumentsContract.getTreeDocumentId(treeUri), null, 0, Scan(),
                 { path, entry ->
                     paths += path
+                    // 项目根目录的流水线文件（builder.pipeline.json）也读入：有则「流水线」页多一个可选项。
+                    if (path == com.abyss.plugin.appbuilder.pipeline.PipelineJson.FILE_NAME && path !in contents) {
+                        readKeyFile(context, treeUri, entry)?.let { contents[path] = it }
+                    }
                     if (entry.name in keyFiles && entry.name !in contents) {
                         val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.id)
                         val text = context.contentResolver.openInputStream(fileUri)?.use { stream ->
@@ -233,6 +237,20 @@ object ProjectArchive {
             throw unreadable("无法读取项目目录：${error.message}")
         }
         return ProjectInput(files = paths, contents = contents)
+    }
+
+    private fun readKeyFile(context: Context, treeUri: Uri, entry: Entry): String? {
+        val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.id)
+        return context.contentResolver.openInputStream(fileUri)?.use { stream ->
+            val buffer = ByteArray(MAX_KEY_FILE_BYTES)
+            var filled = 0
+            while (filled < buffer.size) {
+                val read = stream.read(buffer, filled, buffer.size - filled)
+                if (read < 0) break
+                filled += read
+            }
+            String(buffer, 0, filled, Charsets.UTF_8)
+        }
     }
 
     /** 由识别输入推导预检特征（与目录遍历版 `scan` 同口径）。 */

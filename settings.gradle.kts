@@ -27,3 +27,5 @@ include(":runtime-client")
 include(":runtime-android")
 include(":precheck")
 include(":templates")
+// :pipeline        本地流水线（v0.6.0）：步骤协议 / DAG 规划 / 内容寻址缓存 / 内置模板
+include(":pipeline")
