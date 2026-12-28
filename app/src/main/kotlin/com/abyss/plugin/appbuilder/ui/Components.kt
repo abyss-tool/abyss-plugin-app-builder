@@ -1,9 +1,7 @@
 package com.abyss.plugin.appbuilder.ui
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,55 +36,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 内置浅色配色（Android 12 以下，或在设置中关闭动态取色时使用）。 */
-private val LightPalette = lightColorScheme(
-    primary = Color(0xFF3B5BA5),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD9E2FF),
-    onPrimaryContainer = Color(0xFF00174A),
-    secondary = Color(0xFF585E71),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDDE1F9),
-    onSecondaryContainer = Color(0xFF151B2C),
-    error = Color(0xFFBA1A1A),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-)
-
-/** 内置深色配色。 */
-private val DarkPalette = darkColorScheme(
-    primary = Color(0xFFAEC6FF),
-    onPrimary = Color(0xFF002A78),
-    primaryContainer = Color(0xFF21418F),
-    onPrimaryContainer = Color(0xFFD9E2FF),
-    secondary = Color(0xFFC1C5DD),
-    onSecondary = Color(0xFF2A3042),
-    secondaryContainer = Color(0xFF414659),
-    onSecondaryContainer = Color(0xFFDDE1F9),
-    error = Color(0xFFFFB4AB),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-)
-
-/**
- * 应用构建器主题：Android 12 及以上优先用系统动态取色（深色模式随系统切换），
- * 其余情况用内置的深 / 浅配色。
- */
-@Composable
-fun BuilderTheme(
-    dynamicColor: Boolean = true,
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) {
-    val context = LocalContext.current
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        darkTheme -> DarkPalette
-        else -> LightPalette
-    }
-    MaterialTheme(colorScheme = colorScheme, content = content)
-}
+// N-APR-001：本文件原 BuilderTheme（自带动态取色 / 内置双色板）已由
+// appearance/AbyssAppearanceTheme.kt 接管（宿主外观快照唯一事实源）；旧入口
+// 删除以防双事实源（门禁 tools/appearance_follow_gate.py M3）。
 
 /** 空状态：圆形底色图标 + 标题 + 说明 +（可选）操作，用于尚无内容或尚未就绪的页面。 */
 @Composable
