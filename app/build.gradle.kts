@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -91,6 +92,7 @@ dependencies {
     implementation(libs.compose.foundation)
     // 图标：material3 1.4 起不再传递依赖 material-icons-core，需要显式声明（版本由 BOM 管理）
     implementation("androidx.compose.material:material-icons-core")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation(libs.activity.compose)
     implementation(libs.androidx.core.ktx)
 

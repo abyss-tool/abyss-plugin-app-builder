@@ -235,13 +235,21 @@ internal fun SettingsTab(state: BuilderState) {
         SectionTitle("外观")
         Card(Modifier.fillMaxWidth()) {
             Column {
+                // N-APR-001：动态取色已由主壳「设置 → 界面」接管（外观快照下发），
+                // 本开关改为只读展示宿主结论 —— 零第二事实源、零偏好写入。
+                val appearanceState = com.abyss.plugin.appbuilder.appearance.AppearanceClientHub.shared.state
+                val hostDynamic = (appearanceState as? com.abyss.plugin.appbuilder.appearance.AppearanceUiState.Data)
+                    ?.snapshot?.dynamicColorEffective
                 SettingSwitch(
-                    title = "动态取色",
-                    detail = "Android 12 及以上跟随系统壁纸配色；关闭后使用内置配色",
-                    checked = settings.dynamicColor,
-                ) { value ->
-                    BuilderController.dispatch(BuilderEvent.SettingsChanged(settings.copy(dynamicColor = value)))
-                }
+                    title = "动态取色（跟随主壳）",
+                    detail = when (hostDynamic) {
+                        true -> "主壳已开启动态取色（Android 12+ 壁纸配色）"
+                        false -> "主壳已关闭动态取色"
+                        null -> "主壳外观未同步（原始主题）"
+                    },
+                    checked = hostDynamic == true,
+                    onChange = null,
+                )
                 HorizontalDivider()
                 SettingSwitch(
                     title = "构建失败后跳到日志",
@@ -310,10 +318,11 @@ internal fun SettingsTab(state: BuilderState) {
 }
 
 @Composable
-private fun SettingSwitch(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingSwitch(title: String, detail: String, checked: Boolean, onChange: ((Boolean) -> Unit)?) {
+    // N-APR-001：onChange = null → 只读展示（宿主接管的设置项，不写本地偏好）。
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(detail) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = onChange != null) },
     )
 }

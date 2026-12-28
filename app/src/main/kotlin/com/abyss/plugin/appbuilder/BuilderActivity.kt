@@ -31,9 +31,17 @@ class BuilderActivity : ComponentActivity() {
         if (uri != null) BuilderController.exportPipelineJson(uri)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // N-APR-001：每次回前台重查宿主外观快照（冷启动吃缓存首帧）。
+        com.abyss.plugin.appbuilder.appearance.AppearanceClientHub.shared.refresh(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         BuilderController.init(this)
+        // N-APR-001：外观快照先于首帧（缓存命中即无闪烁）。
+        com.abyss.plugin.appbuilder.appearance.AppearanceClientHub.shared.refresh(this)
         setContent {
             BuilderApp(
                 onPickProject = { pickProject.launch(null) },

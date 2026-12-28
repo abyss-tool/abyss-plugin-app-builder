@@ -94,6 +94,7 @@
     }
   ],
   "packageName": "com.abyss.plugin.appbuilder",
+  "appearance": "abyss-appearance-v1",
   "entry": "com.abyss.plugin.appbuilder.AppBuilderPlugin",
   "repo": "abyss-tool/abyss-plugin-app-builder",
   "patchChannel": "https://raw.githubusercontent.com/abyss-tool/abyss-plugin-app-builder/main/patches/index.json",

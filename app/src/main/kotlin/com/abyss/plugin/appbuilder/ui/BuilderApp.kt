@@ -92,7 +92,10 @@ fun BuilderApp(onPickProject: () -> Unit, onSaveArtifact: (String) -> Unit, onEx
     // 设置从底部弹层进入，底部导航只保留五个目的地（Material 3 导航栏建议上限）。
     val navTabs = BuilderTab.entries.filter { it != BuilderTab.SETTINGS }
 
-    BuilderTheme(dynamicColor = current.settings.dynamicColor) {
+    // N-APR-001：唯一主题入口 —— 外观快照经 AppearanceClient（宿主 Provider 下发）。
+    com.abyss.plugin.appbuilder.appearance.AbyssAppearanceTheme(
+        client = com.abyss.plugin.appbuilder.appearance.AppearanceClientHub.shared,
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             topBar = {
@@ -255,6 +258,11 @@ internal fun AboutContent(onClose: () -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
         HorizontalDivider()
+        // N-APR-001 · 外观同步状态条（三态诚实展示：已同步 / 同步中 / 未跟随 + 错误码）。
+        com.abyss.plugin.appbuilder.appearance.AppearanceStatusChip(
+            client = com.abyss.plugin.appbuilder.appearance.AppearanceClientHub.shared,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
         InfoRow(label = "版本", value = version)
         InfoRow(label = "主壳 API", value = "HOST_API ${PluginContract.HOST_API_VERSION}")
         InfoRow(label = "运行环境依赖", value = "Linux 运行环境 · ${PluginContract.CAPABILITY_LINUX_RUNTIME_V1}")
