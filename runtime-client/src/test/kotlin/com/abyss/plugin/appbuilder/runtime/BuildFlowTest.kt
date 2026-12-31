@@ -351,10 +351,14 @@ class BuildRunnerTest {
     fun `授权过期 - 重新申请后重试本阶段一次`() {
         val h = Harness()
         var expiredOnce = false
-        h.session.script = { request, _ ->
+        h.session.script = { request, sink ->
             if (request.stage == "import" && !expiredOnce) {
                 expiredOnce = true
                 throw IllegalStateException("[E_GRANT_EXPIRED] 会话授权已过期")
+            }
+            // Anpyra 路径靠「定位产物」阶段的输出找安装包
+            if (request.stage == BuildPlans.STAGE_LOCATE) {
+                sink.onChunk("./build/app-unsigned.apk\n".toByteArray(), false)
             }
             ExecOutcome(exitCode = 0, stage = request.stage)
         }
@@ -379,6 +383,8 @@ class BuildRunnerTest {
     @Test
     fun `定位不到产物 - 如实报告而不是成功`() {
         val h = Harness()
+        // 「定位产物」阶段没有任何输出：此前直接报成功，现在必须如实报找不到
+        h.session.script = { request, _ -> ExecOutcome(exitCode = 0, stage = request.stage) }
         h.run()
 
         val failure = h.listener.events.last() as BuilderEvent.BuildFailed
