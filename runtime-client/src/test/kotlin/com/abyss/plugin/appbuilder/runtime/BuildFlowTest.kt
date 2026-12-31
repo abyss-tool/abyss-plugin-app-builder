@@ -37,7 +37,9 @@ class BuildPlansTest {
     fun `Gradle 路径 - 构建类型与堆上限进入命令与环境`() {
         val debug = BuildPlans.stagesFor(BuildPath.GRADLE, BuildOptions()).first { it.id == "assemble" }
         assertTrue(debug.argv.contains("assembleDebug"))
-        assertEquals("-Xmx1024m", debug.env["GRADLE_OPTS"])
+        // 堆上限经 -Dorg.gradle.jvmargs 传给构建 JVM（GRADLE_OPTS 只作用于客户端，此前滑块形同虚设）
+        assertTrue(debug.argv.contains("-Dorg.gradle.jvmargs=-Xmx1024m"))
+        assertNull(debug.env["GRADLE_OPTS"])
         assertFalse(debug.argv.contains("--info"))
 
         val release = BuildPlans.stagesFor(
@@ -46,14 +48,17 @@ class BuildPlansTest {
         ).first { it.id == "assemble" }
         assertTrue(release.argv.contains("assembleRelease"))
         assertTrue(release.argv.contains("--info"))
-        assertEquals("-Xmx2048m", release.env["GRADLE_OPTS"])
+        assertTrue(release.argv.contains("-Dorg.gradle.jvmargs=-Xmx2048m"))
     }
 
     @Test
     fun `路径一与二产出固定产物 - 路径三靠定位阶段`() {
         val gradle = BuildPlans.stagesFor(BuildPath.GRADLE, BuildOptions())
         assertEquals(BuildPlans.STAGE_LOCATE, gradle.last().id)
-        assertNull(BuildPlans.stagesFor(BuildPath.ANPYRA, BuildOptions()).firstOrNull { it.id == BuildPlans.STAGE_LOCATE })
+        // 路径一：先从 PyPI 安装 Anpyra（apk 源只给 Python 与 pip），产物文件名随工程而定 —— 同样靠定位阶段
+        val anpyra = BuildPlans.stagesFor(BuildPath.ANPYRA, BuildOptions())
+        assertEquals(listOf("install-tool", "build", BuildPlans.STAGE_LOCATE), anpyra.drop(1).map { it.id })
+        assertTrue(anpyra.first { it.id == "install-tool" }.argv.contains("anpyra"))
         assertNull(BuildPlans.stagesFor(BuildPath.AAPT2_SHELL, BuildOptions()).firstOrNull { it.id == BuildPlans.STAGE_LOCATE })
         assertTrue(BuildPlans.stagesFor(BuildPath.AAPT2_SHELL, BuildOptions()).first { it.id == "link" }.argv.contains("--debug-mode"))
     }
@@ -182,7 +187,10 @@ class BuildRunnerTest {
         val readPaths = mutableListOf<String>()
         val closeReasons = mutableListOf<String>()
         var artifact: ByteArray = "PK-fake-apk".toByteArray()
-        var script: (ExecRequest, OutputSink) -> ExecOutcome = { request, _ ->
+        var script: (ExecRequest, OutputSink) -> ExecOutcome = { request, sink ->
+            if (request.stage == BuildPlans.STAGE_LOCATE) {
+                sink.onChunk("./build/app-unsigned.apk\n".toByteArray(), false)
+            }
             ExecOutcome(exitCode = 0, stage = request.stage)
         }
 
@@ -278,7 +286,9 @@ class BuildRunnerTest {
         assertEquals(listOf("import", "preflight", "assemble", "locate"), h.session.requests.map { it.stage })
         assertTrue(h.session.requests.all { it.argv.isNotEmpty() })
         assertTrue(h.session.requests.drop(1).all { it.cwd == BuildPlans.PROJECT_DIR })
-        assertEquals(listOf("app/build/outputs/apk/debug/app-debug.apk"), h.session.readPaths)
+        // readFile 以工作区根为基准：产物在 project/ 下，路径必须带工程目录前缀
+        // （此前不带前缀，真机上永远读到不存在的文件）
+        assertEquals(listOf("project/app/build/outputs/apk/debug/app-debug.apk"), h.session.readPaths)
         assertEquals("zip-bytes".toByteArray().toList(), h.session.written[BuildPlans.PROJECT_ARCHIVE]?.toList())
         assertEquals(listOf(BuildRunner.CLOSE_FINISHED), h.session.closeReasons)
 
@@ -352,7 +362,8 @@ class BuildRunnerTest {
 
         assertTrue(h.listener.events.last() is BuilderEvent.BuildSucceeded)
         assertEquals(1, h.broker.renewCalls)
-        assertEquals(listOf("import", "import", "build"), h.session.requests.map { it.stage })
+        assertEquals(listOf("import", "import", "install-tool", "build", "locate"), h.session.requests.map { it.stage })
+        assertEquals(listOf("project/build/app-unsigned.apk"), h.session.readPaths)
         assertEquals("app-unsigned.apk", h.listener.artifactName)
     }
 

@@ -33,7 +33,7 @@
 
 ## 界面与运行时接入（v0.3.0）
 
-插件首页基于 Jetpack Compose 与 Material 3，分为四个页签：
+插件首页基于 Jetpack Compose 与 Material 3，分为五个页签（概览 / 项目 / 构建 / 工具链 / 日志）：
 
 - **概览**：运行环境状态主卡、握手清单（依赖解析 / 授权引导 / 资产就绪 / 会话开启）、快捷入口、最近一次构建。
 - **构建**：「配置」页选择项目目录（系统目录选择器 + 静态预检）、三条路径、构建类型、内存上限与详细日志；「进度与结果」页按阶段显示进度与实时日志，可取消，结束后给出成功 / 失败 / 取消结果。
@@ -46,10 +46,14 @@
 
 ## 权限需求
 
-- `FOREGROUND_SERVICE`（长时间构建的前台保活）
-- `WAKE_LOCK`（防止切后台构建被系统中断）
-- `REQUEST_INSTALL_PACKAGES`（构建产物直接安装）
+- `REQUEST_INSTALL_PACKAGES`（构建产物直接安装；未授权时引导到系统设置开启「安装未知来源应用」）
 - `INTERNET`（仅依赖解析请求；rootfs/工具链大下载走 Linux 插件资产通道）
+- `FOREGROUND_SERVICE` / `WAKE_LOCK`：已声明，**前台保活尚未实现** —— 长时间构建期间切后台仍可能被系统回收（路线图项）。
+
+## 已知边界（如实声明）
+
+- 构建器**不做签名**：Gradle 未配置 `signingConfig` 时 release 变体产出 `*-unsigned.apk`，界面会标注「未签名」并禁用安装；Debug 变体由 AGP 用调试密钥签名，可直接安装。
+- 路径二（aapt2 + 固定壳 DEX）所需的 ARM64 aapt2、`android.jar` 与壳 DEX 尚未随插件提供，当前请使用 Gradle 路径。
 
 ## Shizuku 授权（v0.2.0 起已收敛）
 

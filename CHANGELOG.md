@@ -3,6 +3,22 @@
 本文件遵循「一版一条」纪律：每个发布版本一个 `## v*` 条目；发布时由
 插件 CI 校验当前版本必须有对应条目。
 
+## v0.6.1（2027-01-01）
+
+**修复「任何构建都无法开始」的三处传输层缺陷 + 产物路径 / 堆内存 / 工具链自检 / 安装门禁。**
+
+- **修复（传输层）**：AIDL 与 Parcelable 契约副本被改名复制到 `com.abyss.plugin.appbuilder.runtime.aidl` —— Binder 按全限定接口名校验（宿主中介在 `com.abyss.tools.plugin.broker`、会话在 `com.abyss.plugin.linux.runtime`），改名副本让每次调用都抛「incorrect interface」。现按真实包名逐字镜像。
+- **修复（传输层）**：`LinuxBrokerAdapter.connect()` 没有任何调用方，中介从未被绑定，「开始构建」按钮永远禁用。现按需连接，断开后自动重绑。
+- **修复（传输层）**：会话规格的执行域写成 kernel 字段 `shared-android`（域 id 应为 `PROOT_USERLAND`），各项限额为 0（Linux 插件要求 ≥ 1）。现与主壳默认规格一致，并登记死亡回调。
+- **修复（产物路径）**：路径二 / 三用阶段内的相对路径去 `readFile`，而 `readFile` 以工作区根为基准 —— 真机上永远 `E_FILE_NOT_FOUND`。现统一补 `project/` 前缀，单测断言读回路径。
+- **修复（堆内存滑块无效）**：堆上限此前写进 `GRADLE_OPTS`，只作用于 Gradle 客户端；现经 `-Dorg.gradle.jvmargs` 传给构建 JVM。
+- **修复（工具链自检永远失败）**：sdkmanager / aapt2 不在 PATH 上，自检改按工作区相对路径执行。
+- **路径一（Anpyra）**：先从 PyPI 安装 Anpyra（apk 源只提供 Python 与 pip），产物文件名随工程而定，改为定位阶段查找而不假设固定文件名。
+- **安装门禁**：未签名产物（`*-unsigned.apk`）标注并禁用安装；系统未允许「安装未知来源应用」时引导到设置页（判断逻辑此前存在但从未被调用）。
+- **文档如实**：README / ARCHITECTURE 不再把尚未实现的签名、八项校验、前台保活写成已实现。
+
+> 说明：设备上的实际构建表现（主壳绑定、Gradle 在 PRoot 内运行、产物安装）仍需真机验证；CI 只覆盖编译、JVM 单元测试与 x86_64 模板冒烟。
+
 ## v0.6.0（2026-12-27）
 
 **本地流水线（纯本地 CI）：步骤协议 + DAG 规划 + 内容寻址缓存 + 内置模板 + 项目内 `builder.pipeline.json`；不依赖 GitHub Actions。**

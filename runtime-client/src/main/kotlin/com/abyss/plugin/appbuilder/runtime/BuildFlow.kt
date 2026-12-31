@@ -166,10 +166,24 @@ object BuildPlans {
         val buildStages = when (path) {
             BuildPath.ANPYRA -> listOf(
                 BuildStage(
+                    id = "install-tool",
+                    title = "安装 Anpyra",
+                    detail = "从 PyPI 安装构建工具（apk 源只提供 Python 与 pip）",
+                    argv = listOf("pip3", "install", "--break-system-packages", "--quiet", "anpyra"),
+                ),
+                BuildStage(
                     id = "build",
                     title = "脚本构建",
                     detail = "由 Anpyra 把 Python 工程编译为安装包",
-                    argv = listOf("python3", "-m", "anpyra", "build", ".", "-o", FIXED_ARTIFACT),
+                    argv = listOf("python3", "-m", "anpyra", "build", "."),
+                    cwd = PROJECT_DIR,
+                ),
+                // Anpyra 把安装包写进工程内的 build/ 目录，文件名随工程而定 —— 不假设固定文件名，定位后读取。
+                BuildStage(
+                    id = STAGE_LOCATE,
+                    title = "定位产物",
+                    detail = "在构建输出目录中查找安装包",
+                    argv = listOf("find", ".", "-type", "f", "-name", "*.apk"),
                     cwd = PROJECT_DIR,
                 ),
             )
@@ -217,11 +231,12 @@ object BuildPlans {
                         id = "assemble",
                         title = "编译与打包",
                         detail = "执行 ${options.variant.gradleTask}（依赖按需下载）",
-                        argv = listOf("gradle", "--no-daemon", "--console=plain") + verbose +
-                            listOf(options.variant.gradleTask),
+                        // 堆内存经 -Dorg.gradle.jvmargs 传入：它才是构建 JVM 的参数；此前写进 GRADLE_OPTS，
+                        // 只作用于 Gradle 客户端，构建 JVM 仍按工程 gradle.properties 里的值启动，滑块形同虚设。
+                        argv = listOf("gradle", "--no-daemon", "--console=plain", "-Dorg.gradle.jvmargs=-Xmx${options.heapMb}m") +
+                            verbose + listOf(options.variant.gradleTask),
                     cwd = PROJECT_DIR,
                     env = mapOf(
-                        "GRADLE_OPTS" to "-Xmx${options.heapMb}m",
                         "ANDROID_HOME" to ANDROID_SDK_GUEST,
                         "ANDROID_SDK_ROOT" to ANDROID_SDK_GUEST,
                     ),
@@ -271,7 +286,13 @@ data class ArtifactInfo(
     val sizeBytes: Long,
     /** 十六进制小写 SHA-256（由构建器进程对读回的产物字节计算）。 */
     val sha256: String,
-)
+) {
+    /**
+     * 未签名的安装包（Gradle 未配置 signingConfig 时 release 变体产出 `*-unsigned.apk`）：系统安装器
+     * 会直接拒绝。构建器不做签名，所以只能如实标注并禁用「安装」。
+     */
+    val unsigned: Boolean get() = fileName.contains("unsigned", ignoreCase = true)
+}
 
 sealed interface BuildResult {
     val durationMs: Long

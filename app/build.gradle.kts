@@ -24,7 +24,7 @@ android {
         val version = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
             .find(manifestJson)?.groupValues?.getOrNull(1) ?: "0.1.0"
         versionName = version
-        versionCode = 5
+        versionCode = 6
     }
 
     signingConfigs {

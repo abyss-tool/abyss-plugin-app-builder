@@ -583,10 +583,18 @@ private fun SuccessCard(result: BuildResult.Success, onSaveArtifact: (String) ->
                     color = colors.tertiary,
                 )
             }
+            if (result.artifact.unsigned) {
+                // 未签名包系统安装器会直接拒绝：如实说明并禁用安装，不再报「构建成功」却能点安装
+                Text(
+                    text = "未签名的安装包无法安装：请在项目中配置 signingConfig，或把构建类型选为 Debug",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { BuilderController.installIntent()?.let { context.startActivity(it) } },
-                    enabled = artifact != null,
+                    enabled = artifact != null && !result.artifact.unsigned,
                 ) { Text("安装") }
                 OutlinedButton(
                     onClick = { onSaveArtifact(result.artifact.fileName) },

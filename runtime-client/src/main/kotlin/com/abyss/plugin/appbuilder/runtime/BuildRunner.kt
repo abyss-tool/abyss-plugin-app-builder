@@ -178,9 +178,13 @@ class BuildRunner(
         }
     }
 
-    /** 产物路径：路径一 / 二为固定路径；路径三取「定位产物」阶段的输出（优先当前构建类型的目录）。 */
+    /**
+     * 产物在工作区内的相对路径。readFile 以**工作区根**为基准，而构建阶段都在 `project/` 里执行，
+     * 所以一律补上工程目录前缀 —— 此前直接用阶段内的相对路径去读，永远读到工作区根下不存在的文件。
+     * 路径一 / 二为固定路径；路径三取「定位产物」阶段的输出（优先当前构建类型的目录）。
+     */
     private fun resolveArtifact(path: BuildPath, variant: BuildVariant, locateOutput: StageCapture?): String {
-        if (path != BuildPath.GRADLE) return BuildPlans.FIXED_ARTIFACT
+        if (path == BuildPath.AAPT2_SHELL) return "${BuildPlans.PROJECT_DIR}/${BuildPlans.FIXED_ARTIFACT}"
         val candidates = locateOutput?.stdoutLines().orEmpty()
             .map { it.trim().removePrefix("./") }
             .filter { it.endsWith(".apk") }
@@ -190,7 +194,7 @@ class BuildRunner(
         if (relative.startsWith("/") || ".." in relative.split('/', '\\')) {
             throw BuildAbortException(RuntimeFault.fromCode(CODE_PATH_TRAVERSAL, relative))
         }
-        return relative
+        return "${BuildPlans.PROJECT_DIR}/$relative"
     }
 
     private fun openSession(): BoundSession {
