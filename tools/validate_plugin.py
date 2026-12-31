@@ -50,7 +50,10 @@ SCAN_EXEMPT = (
     # 落地）。AIDL 接口名与字段名（rootfsId 等）来自契约本身，是消费侧镜像而非底座
     # 实现 —— 底座实现（引擎启动 / 载荷 / 授权）仍零引用，扫描范围不变。
     "runtime-android/src/main/aidl/",
-    "runtime-android/src/main/kotlin/com/abyss/plugin/appbuilder/runtime/aidl/",
+    # 2027-01 增补：Parcelable 副本与契约常量搬到真实包名（Binder 按全限定类名反序列化，
+    # 改名复制会让宿主 / 插件写出的对象无法还原）；目录仍只放契约镜像，不放底座实现。
+    "runtime-android/src/main/kotlin/com/abyss/plugin/linux/runtime/",
+    "runtime-android/src/main/kotlin/com/abyss/tools/plugin/broker/",
 )
 
 errors = []

@@ -7,16 +7,16 @@
 //  - 输出单流上限 1MB，truncated 如实回传；
 //  - 任何方法失败返回带 code 的 Diagnostic（经 RuntimeSessionData/
 //    ExecResultData 携带），不抛异常穿透 UI。
-package com.abyss.plugin.appbuilder.runtime.aidl;
+package com.abyss.plugin.linux.runtime;
 
 import android.os.ParcelFileDescriptor;
-import com.abyss.plugin.appbuilder.runtime.aidl.RuntimeSessionData;
-import com.abyss.plugin.appbuilder.runtime.aidl.ExecCommandData;
-import com.abyss.plugin.appbuilder.runtime.aidl.ExecResultData;
-import com.abyss.plugin.appbuilder.runtime.aidl.SessionGrantData;
-import com.abyss.plugin.appbuilder.runtime.aidl.PtyHandleData;
-import com.abyss.plugin.appbuilder.runtime.aidl.ILinuxSessionCallback;
-import com.abyss.plugin.appbuilder.runtime.aidl.IOutputSink;
+import com.abyss.plugin.linux.runtime.RuntimeSessionData;
+import com.abyss.plugin.linux.runtime.ExecCommandData;
+import com.abyss.plugin.linux.runtime.ExecResultData;
+import com.abyss.plugin.linux.runtime.SessionGrantData;
+import com.abyss.plugin.linux.runtime.PtyHandleData;
+import com.abyss.plugin.linux.runtime.ILinuxSessionCallback;
+import com.abyss.plugin.linux.runtime.IOutputSink;
 
 interface ILinuxSession {
     RuntimeSessionData getState();

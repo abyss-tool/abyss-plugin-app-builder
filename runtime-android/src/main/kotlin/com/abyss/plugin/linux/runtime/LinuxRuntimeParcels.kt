@@ -1,4 +1,4 @@
-package com.abyss.plugin.appbuilder.runtime.aidl
+package com.abyss.plugin.linux.runtime
 
 import android.os.ParcelFileDescriptor
 import android.os.Parcelable
@@ -122,9 +122,4 @@ data class PtyHandleData(
     val masterPfd: ParcelFileDescriptor? = null,
 ) : Parcelable
 
-@Parcelize
-data class LinuxSessionBundleData(
-    val sessionId: String,
-    val session: android.os.IBinder,
-    val grant: SessionGrantData,
-) : Parcelable
+

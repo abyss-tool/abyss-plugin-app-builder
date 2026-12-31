@@ -16,16 +16,17 @@ import com.abyss.plugin.appbuilder.runtime.RuntimeBrokerPort
 import com.abyss.plugin.appbuilder.runtime.RuntimeFault
 import com.abyss.plugin.appbuilder.runtime.RuntimeGate
 import com.abyss.plugin.appbuilder.runtime.SessionPort
-import com.abyss.plugin.appbuilder.runtime.aidl.ExecCommandData
-import com.abyss.plugin.appbuilder.runtime.aidl.ExecResultData
-import com.abyss.plugin.appbuilder.runtime.aidl.ILinuxRuntimeBroker
-import com.abyss.plugin.appbuilder.runtime.aidl.ILinuxSession
-import com.abyss.plugin.appbuilder.runtime.aidl.IOutputSink
-import com.abyss.plugin.appbuilder.runtime.aidl.LinuxSessionBundleData
-import com.abyss.plugin.appbuilder.runtime.aidl.MountSpecData
-import com.abyss.plugin.appbuilder.runtime.aidl.RuntimeInfoData
-import com.abyss.plugin.appbuilder.runtime.aidl.SessionGrantData
-import com.abyss.plugin.appbuilder.runtime.aidl.SessionSpecData
+import android.os.Binder
+import com.abyss.plugin.linux.runtime.ExecCommandData
+import com.abyss.plugin.linux.runtime.ExecResultData
+import com.abyss.plugin.linux.runtime.ILinuxSession
+import com.abyss.plugin.linux.runtime.IOutputSink
+import com.abyss.plugin.linux.runtime.LinuxRuntimeContract
+import com.abyss.plugin.linux.runtime.RuntimeInfoData
+import com.abyss.plugin.linux.runtime.SessionGrantData
+import com.abyss.plugin.linux.runtime.SessionSpecData
+import com.abyss.tools.plugin.broker.ILinuxRuntimeBroker
+import com.abyss.tools.plugin.broker.LinuxSessionBundleData
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -48,6 +49,9 @@ import java.util.concurrent.TimeUnit
  * BuilderController 的单线程执行器约定一致。
  */
 class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
+
+    /** 交给宿主登记的死亡回调对象：本进程死亡时宿主据此回收会话。 */
+    private var callbackBinder: Binder? = null
 
     private val appContext: Context = context.applicationContext
     private var broker: ILinuxRuntimeBroker? = null
@@ -101,8 +105,15 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         }
     }
 
-    private fun requireBroker(): ILinuxRuntimeBroker =
-        broker ?: throw IllegalStateException("[E_HOST_BRIDGE_UNAVAILABLE] 主壳运行时中介未连接")
+    /** 已连接则复用；否则绑定（宿主进程重启、服务被杀后 broker 置空，下次调用自动重连）。 */
+    private fun requireBroker(): ILinuxRuntimeBroker {
+        broker?.let { return it }
+        val connected = runCatching { connect() }.getOrDefault(false)
+        if (!connected) {
+            throw IllegalStateException("[E_HOST_BRIDGE_UNAVAILABLE] 无法连接主壳的运行时中介：请确认已安装深渊工具主壳且版本支持 Linux 运行环境")
+        }
+        return broker ?: throw IllegalStateException("[E_HOST_BRIDGE_UNAVAILABLE] 无法连接主壳的运行时中介")
+    }
 
     override fun snapshot(): HandshakeGuide.RuntimeSnapshot {
         val info: RuntimeInfoData = try {
@@ -121,6 +132,8 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         }
         val session = ILinuxSession.Stub.asInterface(bundle.session)
         grants[bundle.sessionId] = bundle.grant
+        // 向宿主登记死亡回调：本进程被杀时宿主能回收会话，不给 Linux 容器留下孤儿进程。
+        runCatching { requireBroker().registerCallback(bundle.sessionId, callbackBinder ?: Binder().also { callbackBinder = it }) }
         return RuntimeBinding.Authorized(
             sessionId = bundle.sessionId,
             grant = bundle.grant.toToken(),
@@ -174,18 +187,18 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         )
 
     private fun defaultSpec(): SessionSpecData = SessionSpecData(
-        preferredDomain = DOMAIN_USERLAND,
+        preferredDomain = LinuxRuntimeContract.DOMAIN_USERLAND,
         allowDomainFallback = true,
-        workspaceSizeMb = 0,
+        workspaceSizeMb = LinuxRuntimeContract.WORKSPACE_SIZE_MB,
         env = emptyMap(),
         mounts = emptyList(),
-        maxCpuPercent = 0,
-        maxMemoryMb = 0,
-        execTimeoutSec = 0,
-        maxOutputBytes = 0L,
-        maxConcurrentExec = 0,
-        requestedFeatures = listOf(FEATURE_EXEC, FEATURE_FILE_IO),
-        clientTag = CLIENT_TAG,
+        maxCpuPercent = LinuxRuntimeContract.MAX_CPU_PERCENT,
+        maxMemoryMb = LinuxRuntimeContract.MAX_MEMORY_MB,
+        execTimeoutSec = LinuxRuntimeContract.EXEC_TIMEOUT_SEC,
+        maxOutputBytes = LinuxRuntimeContract.MAX_OUTPUT_BYTES,
+        maxConcurrentExec = LinuxRuntimeContract.MAX_CONCURRENT_EXEC,
+        requestedFeatures = listOf(LinuxRuntimeContract.FEATURE_EXEC, LinuxRuntimeContract.FEATURE_FILE_IO),
+        clientTag = LinuxRuntimeContract.CLIENT_TAG,
     )
 
     /** 会话句柄：每次调用都携带 grant；文件 IO 经临时文件 + ParcelFileDescriptor。 */
@@ -253,14 +266,8 @@ class LinuxBrokerAdapter(private val context: Context) : RuntimeBrokerPort {
         /** 深渊工具主壳包名。 */
         const val HOST_PACKAGE: String = "com.abyss.tools"
 
-        /** 用户态域能力 id（与 LinuxRuntimeContract 对齐；不出现引擎字样）。 */
-        const val DOMAIN_USERLAND: String = "shared-android"
 
-        const val FEATURE_EXEC: String = "EXEC"
-        const val FEATURE_FILE_IO: String = "FILE_IO"
 
-        /** 中介侧会话的 clientTag（主壳审计里显示构建器身份）。 */
-        const val CLIENT_TAG: String = "app-builder"
 
         private const val CONNECT_TIMEOUT_MS = 8_000L
 
