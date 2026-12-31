@@ -169,7 +169,9 @@ object PipelineLibrary {
         }
         GRADLE_CHECK -> {
             val assemble = stage(BuildPath.GRADLE, "assemble", buildOptions(options.variant, options.heapMb, options.verboseLogs))
-            val prefix = assemble.argv.take(3)
+            // 前缀 = 任务名之前的全部参数（含堆内存 -Dorg.gradle.jvmargs 与详细日志开关）：
+            // 堆上限从 GRADLE_OPTS 搬到 -D 之后，固定取前三项会让 test / lint 丢掉堆设置。
+            val prefix = assemble.argv.dropLast(1)
             listOf(
                 StepSpec(
                     id = "test", title = "单元测试", argv = prefix + "test", cwd = assemble.cwd, env = assemble.env,

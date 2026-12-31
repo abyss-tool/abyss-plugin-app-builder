@@ -292,13 +292,15 @@ class PipelineLibraryTest {
         assertEquals(listOf("project/*build/outputs/apk/debug/*.apk"), assemble.outputs)
         assertTrue(assemble.argv.contains("assembleDebug"))
         assertEquals("project", assemble.cwd)
-        assertEquals("-Xmx1024m", assemble.env["GRADLE_OPTS"])
+        // 堆上限经 -Dorg.gradle.jvmargs 传给构建 JVM（GRADLE_OPTS 只作用于 Gradle 客户端）
+        assertTrue(assemble.argv.contains("-Dorg.gradle.jvmargs=-Xmx1024m"))
+        assertNull(assemble.env["GRADLE_OPTS"])
         assertEquals(listOf("preflight"), assemble.needs)
 
         val release = PipelineLibrary.template(PipelineTemplate.GRADLE_RELEASE, RenderOptions(variant = BuildVariant.RELEASE, heapMb = 2048, verboseLogs = true))
         assertTrue(release.stepById("assemble").argv.contains("assembleRelease"))
         assertTrue(release.stepById("assemble").argv.contains("--info"))
-        assertEquals("-Xmx2048m", release.stepById("assemble").env["GRADLE_OPTS"])
+        assertTrue(release.stepById("assemble").argv.contains("-Dorg.gradle.jvmargs=-Xmx2048m"))
         assertEquals(listOf("project/*build/outputs/apk/release/*.apk"), release.stepById("assemble").outputs)
         assertEquals("project/*build/outputs/apk/release/*.apk", release.artifact)
     }
@@ -313,6 +315,9 @@ class PipelineLibraryTest {
         assertTrue(test.continueOnError && lint.continueOnError)
         assertEquals("test", test.argv.last())
         assertEquals("lint", lint.argv.last())
+        // test / lint 沿用 assemble 的 JVM 参数前缀，堆上限不丢
+        assertTrue(test.argv.contains("-Dorg.gradle.jvmargs=-Xmx1024m"))
+        assertTrue(lint.argv.contains("-Dorg.gradle.jvmargs=-Xmx1024m"))
         assertTrue(test.cacheable && lint.cacheable)
         val plan = PipelinePlanner.plan(check)
         assertEquals(plan.level("assemble"), plan.level("test"))
