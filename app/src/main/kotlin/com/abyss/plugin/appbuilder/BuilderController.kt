@@ -930,10 +930,24 @@ object BuilderController {
     fun canRequestInstall(): Boolean =
         appContext?.packageManager?.canRequestPackageInstalls() ?: false
 
+    /** 系统未允许「安装未知来源应用」时的引导：跳到本应用的授权页（此前只在代码里定义了判断，从未调用）。 */
+    fun unknownSourcesIntent(): Intent? {
+        val app = appContext ?: return null
+        return Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+    }
+
     /** 安装入口：产物写入应用私有目录，经 FileProvider 交给系统安装器。 */
     fun installIntent(): Intent? {
         val app = appContext ?: return null
         val current = artifact ?: return null
+        if (current.fileName.contains("unsigned", ignoreCase = true)) {
+            postMessage("未签名的安装包无法安装：请在项目中配置 signingConfig，或把构建类型选为 Debug")
+            return null
+        }
+        if (!canRequestInstall()) {
+            postMessage("系统尚未允许本应用安装未知来源应用，请先在设置中开启")
+            return unknownSourcesIntent()
+        }
         return try {
             val dir = File(app.filesDir, "artifacts")
             dir.mkdirs()

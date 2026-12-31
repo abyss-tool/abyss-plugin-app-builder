@@ -81,23 +81,19 @@ sessionId 不清产物不重导；工具链**请求**（requestAssets）而非�
 
 ## 三、构建产物闭环（APP-102）
 
-会话内 `app-unsigned.apk` → `fileOut()` → 构建器进程：
+**当前实现**：会话内产物 → `readFile`（路径以工作区根为基准，带 `project/` 前缀）→ 构建器进程
+落 App 私有目录 → 计算 SHA-256 → 经 FileProvider 交给系统安装器。安装前两道门：
+未签名产物（文件名含 `unsigned`）禁用安装并说明原因；系统未允许「安装未知来源应用」时
+引导到设置页。构建器不做签名、不做 zipalign / apksigner 校验。
 
-1. 落 App 私有缓存（临时名，canonical 断言）；
-2. zipalign 对齐校验（4 字节 / 16KB 页兼容）；
-3. 签名：v2+v3、v1 关闭（minSdk 26）；产物密钥独立于插件发布签名，
+**规划（尚未实现，此前本节曾写成已实现）**：
+
+1. zipalign 对齐校验（4 字节 / 16KB 页兼容）；
+2. 签名：v2+v3、v1 关闭（minSdk 26）；产物密钥独立于插件发布签名，
    首次使用生成并提示用户备份（禁用发布签名签用户产物）；
-4. apksigner verify（签名集 + 指纹）；
-5. SHA-256 写构建记录（工具链 id / sessionId / 阶段耗时 / 产物摘要）；
-6. 安装网关：同签名门禁 + 确认页转发 + 结果广播 + 超时 abandon。
-
-八项校验（fail-closed）：empty / format / align / sign / digest / meta /
-path-traversal / signature —— 任一失败保留原始产物与日志，不删除、
-不静默重试、不自动换密钥。
-
-失败诊断七分类（可切路径性标注）：DEPS / RES（可，同会话）、DEX / PACK
-（可，路径二↔路径三）、SIGN / INSTALL（否，产物有效仅修安装）、RUNTIME
-（否，走 LIN-004 引导 / 切域）。
+3. apksigner verify（签名集 + 指纹）；
+4. SHA-256 写构建记录（工具链 id / sessionId / 阶段耗时 / 产物摘要）；
+5. 安装网关：同签名门禁 + 确认页转发 + 结果广播 + 超时 abandon。
 
 ## 四、与主壳及 Linux 插件的契约
 

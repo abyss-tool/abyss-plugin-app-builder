@@ -63,7 +63,8 @@ object ToolchainCatalog {
         id = "android-sdk",
         label = "Android SDK 平台包",
         packages = emptyList(),
-        checkArgv = listOf("sdkmanager", "--version"),
+        // sdkmanager 安装在工作区的 android-sdk/ 下、不在 PATH 上：按路径检查（此前用裸命令名，检查永远失败）。
+        checkArgv = listOf("android-sdk/cmdline-tools/latest/bin/sdkmanager", "--version"),
         required = true,
         hint = "Android SDK 命令行工具不在 Alpine 源里：构建器会从 Google 官方地址下载并安装平台包（约 100 MB）。",
     )
@@ -72,7 +73,7 @@ object ToolchainCatalog {
         id = "aapt2",
         label = "aapt2（ARM64）",
         packages = emptyList(),
-        checkArgv = listOf("aapt2", "version"),
+        checkArgv = listOf("toolchain/bin/aapt2", "version"),
         required = true,
         hint = "Android 资源编译器。官方 Maven 只提供 x86_64 版本，手机上需要 ARM64 版：请把 aapt2 可执行文件放到" +
             "工作区 toolchain/bin/ 目录（可用 Linux 运行环境插件的文件面板导入），构建器会自动让 Gradle 使用它。",
